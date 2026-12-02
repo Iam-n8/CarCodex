@@ -1,0 +1,115 @@
+<!-- house_documents.html -->
+{% extends "base.html" %}
+
+{% block content %}
+
+<h1>Documents — {{ house.name|e }}</h1>
+
+<p>
+    <a href="/house/{{ house.id }}" class="nav-link">← Back to House</a>
+    <a href="/house/{{ house.id }}/upload" class="nav-link">⬆ Upload Document</a>
+</p>
+
+<p class="muted">
+    {{ house.address|e }}{% if house.city %}, {{ house.city|e }}{% endif %}{% if house.state %} {{ house.state|e }}{% endif %}
+    · {{ document_count }} document{% if document_count != 1 %}s{% endif %}
+</p>
+
+{% if document_count == 0 %}
+<p class="empty">
+    No documents yet. Upload an owner's manual, a receipt, a warranty or a photo
+    of the data plate — one folder per house, grouped by room below.
+</p>
+{% endif %}
+
+{% for room, items in groups %}
+<h2 class="room-heading">{{ room|e }}</h2>
+
+{% for item, docs in items.items() %}
+    {% if item %}<h3 class="item-heading">{{ item|e }}</h3>{% endif %}
+
+    <table class="doc-table">
+        <thead>
+            <tr>
+                <th>File</th>
+                <th>Why</th>
+                <th>Kind</th>
+                <th>Year</th>
+                <th>Added</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for doc in docs %}
+            <tr{% if doc.archived %} class="archived"{% endif %}>
+                <td class="file-cell">
+                    <a href="/house/documents/{{ doc.id }}/download">{{ doc.file_name|e }}</a>
+                    {% if doc.archived %}<span class="tag">archived</span>{% endif %}
+                    {% if doc.notes %}<div class="doc-notes">{{ doc.notes|e }}</div>{% endif %}
+                </td>
+                <td>{{ doc.why|e if doc.why else "—" }}</td>
+                <td>{{ doc.kind|e if doc.kind else "—" }}</td>
+                <td>{{ doc.doc_year|e if doc.doc_year else "—" }}</td>
+                <td class="muted">{{ doc.upload_date|e if doc.upload_date else "—" }}</td>
+                <td>
+                    {% if not doc.archived %}
+                    <form action="/house/documents/{{ doc.id }}/archive" method="post"
+                          onsubmit="return confirm('Archive this document? The file moves to an Archive folder, it is not deleted.');">
+                        <button type="submit" class="small-btn">Archive</button>
+                    </form>
+                    {% endif %}
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+{% endfor %}
+{% endfor %}
+
+<style>
+    .muted { color: #9ca3af; }
+    .empty { color: #9ca3af; padding: 18px 0; }
+    .room-heading {
+        margin: 26px 0 6px;
+        font-size: 18px;
+        border-bottom: 1px solid #374151;
+        padding-bottom: 6px;
+    }
+    .item-heading { margin: 14px 0 4px; font-size: 14px; color: #d1d5db; }
+    .doc-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .doc-table th {
+        text-align: left;
+        color: #9ca3af;
+        font-weight: 500;
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: .04em;
+        padding: 6px 8px;
+        border-bottom: 1px solid #374151;
+    }
+    .doc-table td { padding: 7px 8px; border-bottom: 1px solid #2b3644; vertical-align: top; }
+    .doc-table tr.archived td { opacity: .5; }
+    .file-cell a { color: #93c5fd; text-decoration: none; }
+    .file-cell a:hover { text-decoration: underline; }
+    .doc-notes { color: #9ca3af; font-size: 12px; margin-top: 2px; }
+    .tag {
+        font-size: 11px;
+        background: #374151;
+        color: #d1d5db;
+        border-radius: 4px;
+        padding: 1px 6px;
+        margin-left: 6px;
+    }
+    .small-btn {
+        background: #374151;
+        color: #e5e7eb;
+        border: 1px solid #4b5563;
+        border-radius: 6px;
+        padding: 3px 10px;
+        font-size: 12px;
+        cursor: pointer;
+    }
+    .small-btn:hover { background: #4b5563; }
+</style>
+
+{% endblock %}

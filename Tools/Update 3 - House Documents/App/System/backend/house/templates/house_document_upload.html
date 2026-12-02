@@ -1,0 +1,174 @@
+<!-- house_document_upload.html -->
+{% extends "base.html" %}
+
+{% block content %}
+
+<h1>Upload Document — {{ house.name|e }}</h1>
+
+<p>
+    <a href="/house/{{ house.id }}/documents" class="nav-link">← Back to Documents</a>
+</p>
+
+{% if error %}
+<p class="error">{{ error|e }}</p>
+{% endif %}
+
+<form action="/house/{{ house.id }}/upload" method="post" enctype="multipart/form-data" class="upload-form">
+
+    <label>
+        File <span class="hint">PDF, image, Word, Excel, text, zip — up to 25 MB</span>
+        <input type="file" name="file" required>
+    </label>
+
+    <label>
+        Room
+        <span class="hint">Leave as Property for insurance, mortgage, taxes, deed.</span>
+        <select name="room_name">
+            <option value="Property"{% if form.room_name in ["", "Property"] %} selected{% endif %}>Property (whole house)</option>
+            {% for room in rooms %}
+            <option value="{{ room.name|e }}"{% if form.room_name == room.name %} selected{% endif %}>{{ room.name|e }}</option>
+            {% endfor %}
+            {% for preset in room_presets %}
+                {% if preset not in rooms|map(attribute='name')|list %}
+            <option value="{{ preset|e }}"{% if form.room_name == preset %} selected{% endif %}>{{ preset|e }} (not created yet)</option>
+                {% endif %}
+            {% endfor %}
+        </select>
+    </label>
+
+    <label>
+        Item <span class="hint">Optional. Picking a device fills the room for you.</span>
+        <select name="device_id">
+            <option value="">— whole room / property —</option>
+            {% for device in devices %}
+            <option value="{{ device.id }}"{% if form.device_id == device.id|string %} selected{% endif %}>{{ device.name|e }}</option>
+            {% endfor %}
+        </select>
+    </label>
+
+    <div class="row">
+        <label>
+            Why
+            <select name="why">
+                <option value="">—</option>
+                {% for choice in why_presets %}
+                <option value="{{ choice|e }}"{% if form.why == choice %} selected{% endif %}>{{ choice }}</option>
+                {% endfor %}
+            </select>
+        </label>
+
+        <label>
+            Kind
+            <select name="kind">
+                <option value="">—</option>
+                {% for choice in kind_presets %}
+                <option value="{{ choice|e }}"{% if form.kind == choice %} selected{% endif %}>{{ choice }}</option>
+                {% endfor %}
+            </select>
+        </label>
+
+        <label>
+            Year
+            <input type="text" name="year" maxlength="4" placeholder="2026" value="{{ form.year|e if form.year else '' }}">
+        </label>
+    </div>
+
+    <label>
+        Given name <span class="hint">The descriptive end of the filename, e.g. Rheem Installation Guide</span>
+        <input type="text" name="given_name" value="{{ form.given_name|e if form.given_name else '' }}">
+    </label>
+
+    <label>
+        Notes <span class="hint">Optional, shown under the file in the list</span>
+        <textarea name="notes" rows="2">{{ form.notes|e if form.notes else '' }}</textarea>
+    </label>
+
+    <div class="preview">
+        Saved as:
+        <code id="name-preview">Address - Room - Item - Why - Kind - Year - Given name</code>
+    </div>
+
+    <button type="submit" class="primary-btn">Upload</button>
+</form>
+
+<script>
+(function () {
+    var form = document.querySelector('.upload-form');
+    var out = document.getElementById('name-preview');
+    if (!form || !out) return;
+
+    var address = {{ (house.address or house.name or "")|tojson }};
+
+    function val(name) {
+        var el = form.elements[name];
+        if (!el) return '';
+        return (el.value || '').trim();
+    }
+
+    function update() {
+        var room = val('room_name');
+        var device = val('device_id');
+        var item = '';
+        if (device) {
+            var opt = form.elements['device_id'].selectedOptions[0];
+            item = opt ? opt.textContent.trim() : '';
+        }
+        if (room.toLowerCase() === 'property' || item.toLowerCase() === 'property') {
+            room = 'Property';
+            item = '';
+        }
+        var parts = [address, room, item, val('why'), val('kind'), val('year'), val('given_name')];
+        out.textContent = parts.filter(function (p) { return p; }).join(' - ') || '…';
+    }
+
+    form.addEventListener('input', update);
+    form.addEventListener('change', update);
+    update();
+})();
+</script>
+
+<style>
+    .upload-form { max-width: 640px; display: grid; gap: 14px; }
+    .upload-form label { display: grid; gap: 5px; font-size: 14px; color: #d1d5db; }
+    .upload-form .row { display: grid; grid-template-columns: 1fr 1fr 90px; gap: 12px; }
+    .hint { color: #9ca3af; font-size: 12px; }
+    input[type=text], select, textarea {
+        background: #111827;
+        color: #e5e7eb;
+        border: 1px solid #4b5563;
+        border-radius: 6px;
+        padding: 7px 9px;
+        font-size: 14px;
+    }
+    .preview { font-size: 12px; color: #9ca3af; }
+    .preview code {
+        display: block;
+        margin-top: 4px;
+        background: #111827;
+        border: 1px solid #374151;
+        border-radius: 6px;
+        padding: 6px 8px;
+        color: #a7f3d0;
+        word-break: break-all;
+    }
+    .error {
+        background: #7f1d1d;
+        border: 1px solid #b91c1c;
+        color: #fee2e2;
+        border-radius: 6px;
+        padding: 9px 12px;
+    }
+    .primary-btn {
+        justify-self: start;
+        background: #2563eb;
+        color: white;
+        border: 0;
+        border-radius: 6px;
+        padding: 9px 18px;
+        font-size: 14px;
+        cursor: pointer;
+    }
+    .primary-btn:hover { background: #1d4ed8; }
+</style>
+
+{% endblock %}

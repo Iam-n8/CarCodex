@@ -7,6 +7,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from helpers.app_paths import get_house_data_folder
+
 
 class HouseDataExportService:
     """Export house property lookup results to JSON and CSV files."""
@@ -19,8 +21,7 @@ class HouseDataExportService:
                         Defaults to YourDataFolder/House/
         """
         if data_folder is None:
-            # Use absolute path directly - adjust based on actual structure
-            data_folder = Path("C:/MaintainHub/YourDataFolder/House").resolve()
+            data_folder = get_house_data_folder()
         else:
             data_folder = Path(data_folder)
         

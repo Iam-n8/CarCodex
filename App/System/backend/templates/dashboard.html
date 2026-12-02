@@ -8,54 +8,84 @@
 <div class="card-container">
 
     <a href="/vehicles-ui" class="dashboard-link">
-
         <div class="card">
-
+            <div class="card-icon">🚗</div>
             <h1>{{ vehicle_count }}</h1>
-
             <p>Vehicles</p>
-
         </div>
-
     </a>
 
     <a href="/house-ui" class="dashboard-link">
-
         <div class="card">
-
-            <h1>0</h1>
-
-            <p>House</p>
-
+            <div class="card-icon">🏠</div>
+            <h1>{{ house_count if house_count is defined else 0 }}</h1>
+            <p>Houses</p>
         </div>
+    </a>
 
+    <a href="/vendors-ui" class="dashboard-link">
+        <div class="card">
+            <div class="card-icon">🏢</div>
+            <h1>{{ vendor_count }}</h1>
+            <p>Vendors</p>
+        </div>
     </a>
 
     <div class="card">
-    
-        <a href="/vendors-ui" class="dashboard-link">   
-        <h1>{{ vendor_count }}</h1>
-
-        <p>Vendors</p>
-    </a> 
-    </div>
-
-    <div class="card">
-
+        <div class="card-icon">🔧</div>
         <h1>{{ visit_count }}</h1>
-
         <p>Maintenance Visits</p>
-
     </div>
 
     <div class="card">
-
+        <div class="card-icon">📄</div>
         <h1>{{ document_count }}</h1>
-
         <p>Documents</p>
-
     </div>
 
 </div>
+
+<style>
+
+.card-container {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 20px;
+}
+
+.dashboard-link {
+    text-decoration: none;
+    color: inherit;
+}
+
+.card {
+    background: #1f2937;
+    border-radius: 12px;
+    padding: 24px;
+    min-height: 160px;
+
+    transition: transform 0.2s ease;
+}
+
+.card:hover {
+    transform: translateY(-4px);
+}
+
+.card-icon {
+    font-size: 28px;
+    margin-bottom: 10px;
+}
+
+.card h1 {
+    margin: 0;
+    color: #f97316;
+}
+
+.card p {
+    margin-top: 10px;
+    font-size: 18px;
+}
+
+</style>
 
 {% endblock %}

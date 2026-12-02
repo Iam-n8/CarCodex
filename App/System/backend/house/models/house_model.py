@@ -14,6 +14,7 @@
 
 from sqlalchemy import (
     Column,
+    Float,
     Integer,
     String,
     Boolean
@@ -45,7 +46,16 @@ class House(Base):
         String
     )
 
+    # Stored once at creation (migration 018) and never rebuilt from
+    # the address. This is the document folder name, so editing an
+    # address cannot strand documents. See B8.
+    folder_name = Column(
+        String,
+        nullable=True
+    )
+
     city = Column(
+
         String
     )
 
@@ -59,6 +69,21 @@ class House(Base):
 
     zip_code = Column(
         String
+    )
+
+    property_type = Column(
+        String,
+        nullable=True
+    )
+
+    bedrooms = Column(
+        Integer,
+        nullable=True
+    )
+
+    bathrooms = Column(
+        Float,
+        nullable=True
     )
 
     date_acquired = Column(

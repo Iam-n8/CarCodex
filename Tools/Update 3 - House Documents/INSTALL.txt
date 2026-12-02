@@ -1,0 +1,131 @@
+UPDATE 3 - HOUSE DOCUMENTS
+B7. The two dead buttons on the house page now work.
+
+--------------------------------------------------
+WHAT THIS DOES
+--------------------------------------------------
+"View Documents" and "Upload Document" on the house page
+were placeholder links with no route behind them. This
+adds the routes, the upload form and the list.
+
+One flat folder per house, named from houses.folder_name
+(added by migration 018, never rebuilt from the address):
+
+    YourDataFolder\House\6_11089_Chicory_Ridge\
+
+Files are named from what you choose on the form:
+
+    %Address% - %Room% - %Item% - %Why% - %Kind% - %Year% - %Given name%
+
+    11089 Chicory Ridge - Utility Room - Water Heater - New - Manual - 2019 - Rheem Installation Guide.pdf
+    11089 Chicory Ridge - Property - New - Receipt - 2024 - Policy 4471.pdf
+
+"Property" means the whole house: insurance, mortgage,
+taxes, deed, survey, HOA. No room can be called Property.
+
+Why and Kind are separate on purpose. A purchase gives you
+a receipt, and often a manual; the manual is usually added
+years later and is not a purchase document.
+
+The database row is the truth. The filename is a copy for
+humans, built once, sanitised, and never overwritten - a
+second file with the same name becomes "(2)".
+
+Vehicle documents are untouched. document_vehicle.py is not
+modified, and every house query is scoped by house_id, not
+by domain, so nothing can leak between the two.
+
+--------------------------------------------------
+INSTALL
+--------------------------------------------------
+0. Close the app.
+
+1. Put this folder inside the project folder (the one that
+   holds App\), then run:
+
+       & ".\Install.ps1"
+
+   It copies four new files in and replaces
+   house\models\house_model.py, keeping a .pre-update3.bak
+   of the old one. Paths resolve from the script's own
+   location - nothing is attached to a drive letter.
+
+   If you have edited house_model.py since 2026-11-29,
+   do NOT take the shipped file. Instead add this inside
+   class House, right after the address column:
+
+       folder_name = Column(
+           String,
+           nullable=True
+       )
+
+   (The database column already exists from 018. This is
+   only so the ORM can see it.)
+
+2. Register the router. Find where the other house routers
+   are included:
+
+       Select-String -Path ".\App\System\backend\main.py" -Pattern "include_router"
+
+   and add beside them:
+
+       from house.routers import document_house
+       app.include_router(document_house.router)
+
+3. Check, then migrate:
+
+       python ".\Tools\Check Paths.py"
+       python ".\Tools\Migration 019 - House Documents.py"
+
+   Check Paths is read-only. Look at "house root" - that is
+   where files will be saved. If it says NOT RESOLVED, stop
+   and send the output; the app's folder helper is named
+   something this package did not guess.
+
+   Migration 019 backs up first, adds seven nullable
+   columns to documents, registers itself in
+   schema_migrations and runs integrity_check. Running it
+   twice does nothing the second time.
+
+4. Restart. Open a house -> View Documents.
+
+--------------------------------------------------
+WHAT CHANGED IN THE DATABASE
+--------------------------------------------------
+documents gains, all nullable, nothing renamed or dropped:
+
+    house_id    place_id    device_id
+    why         kind        doc_year    given_name
+
+Existing rows keep NULL in all seven and keep their domain,
+so vehicle pages behave exactly as before.
+
+Rollback: stop the app and restore the .pre019-*.bak file
+that sits next to maintainhub.db. Nothing else changed.
+
+--------------------------------------------------
+TEST PLAN
+--------------------------------------------------
+1. Open a house. Both buttons now lead somewhere.
+2. Upload a PDF to Utility Room -> Water Heater,
+   Why=New, Kind=Manual, Year=2019, given name
+   "Rheem Installation Guide".
+   Expect the file in YourDataFolder\House\<folder>\
+   with that built name, and a row under Utility Room.
+3. Upload with Room = Property, Kind = Receipt.
+   Expect "... - Property - New - Receipt - 2024 - ...".
+4. Upload the same thing twice. Expect "(2)" on the
+   second file. Nothing overwritten.
+5. Click a file name. It downloads and opens.
+6. Archive one. The file moves into an \Archive folder
+   beside it and the row greys out. Nothing is deleted.
+7. Try uploading a .exe. It is refused with a message.
+8. Open a vehicle and check its documents are unchanged.
+
+--------------------------------------------------
+NOT DONE YET (next)
+--------------------------------------------------
+- A "Documents" link on the device page itself, so a
+  device shows its own manual without going via the house.
+- Room presets and the room-name dialog (B4).
+- Attachment link from a service record to a receipt (B9).

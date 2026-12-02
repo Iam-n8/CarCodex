@@ -364,13 +364,23 @@ def migration_003_populate_service_catalog_fields(
     connection
 ):
     """
-    Populate the new Service Catalog database fields
-    from the Vehicle domain in ServiceCatalog.csv.
+    Populate the Service Catalog database fields from
+    ServiceCatalog.csv.
 
     Existing records are matched using:
 
-    ServiceGroup.display_order = CSV group_code
-    ServiceItem.display_order = CSV service_code
+    ServiceGroup: domain + group_code
+    ServiceItem:  domain + service_code
+
+    Records created by older versions of migration 002
+    carry only a display_order, with a blank domain and
+    code. Those are adopted in place so their ids, names
+    and any user edits survive.
+
+    The same numeric code may be reused in another
+    domain, so every lookup is scoped by domain. A bare
+    display_order match is only used for rows that have
+    no domain yet.
     """
 
     if not table_exists(
@@ -391,78 +401,185 @@ def migration_003_populate_service_catalog_fields(
             "service_items table."
         )
 
+    group_columns = {
+        column["name"]
+        for column in inspect(
+            connection
+        ).get_columns("service_groups")
+    }
+
+    item_columns = {
+        column["name"]
+        for column in inspect(
+            connection
+        ).get_columns("service_items")
+    }
+
+    required_group_columns = {
+        "name",
+        "display_order",
+        "domain",
+        "group_code",
+        "notes"
+    }
+
+    required_item_columns = {
+        "group_id",
+        "item_name",
+        "service_type_match",
+        "display_order",
+        "notes",
+        "domain",
+        "service_code",
+        "service_category",
+        "track_for_maintenance_due",
+        "default_miles_interval",
+        "default_period_months"
+    }
+
+    if not required_group_columns.issubset(
+        group_columns
+    ):
+
+        raise RuntimeError(
+            "Migration 003 requires the migration 002 "
+            "columns on service_groups."
+        )
+
+    if not required_item_columns.issubset(
+        item_columns
+    ):
+
+        raise RuntimeError(
+            "Migration 003 requires the migration 002 "
+            "columns on service_items."
+        )
+
+    def find_group_id(
+        domain,
+        group_code
+    ):
+
+        found = connection.execute(
+            text(
+                "SELECT id FROM service_groups "
+                "WHERE domain = :domain "
+                "AND group_code = :code"
+            ),
+            {
+                "domain": domain,
+                "code": group_code
+            }
+        ).first()
+
+        if found:
+            return found[0]
+
+        found = connection.execute(
+            text(
+                "SELECT id FROM service_groups "
+                "WHERE (domain IS NULL OR TRIM(domain) = '') "
+                "AND (group_code IS NULL OR group_code = 0) "
+                "AND display_order = :order"
+            ),
+            {
+                "order": group_code
+            }
+        ).first()
+
+        return found[0] if found else None
+
+    def find_item_id(
+        domain,
+        service_code
+    ):
+
+        found = connection.execute(
+            text(
+                "SELECT id FROM service_items "
+                "WHERE domain = :domain "
+                "AND service_code = :code"
+            ),
+            {
+                "domain": domain,
+                "code": service_code
+            }
+        ).first()
+
+        if found:
+            return found[0]
+
+        found = connection.execute(
+            text(
+                "SELECT id FROM service_items "
+                "WHERE (domain IS NULL OR TRIM(domain) = '') "
+                "AND (service_code IS NULL OR service_code = 0) "
+                "AND display_order = :order"
+            ),
+            {
+                "order": service_code
+            }
+        ).first()
+
+        return found[0] if found else None
+
     catalog_rows = load_vehicle_service_catalog_rows()
 
-    group_rows_updated = 0
+    groups_inserted = 0
+    groups_updated = 0
+    items_inserted = 0
+    items_updated = 0
 
-    item_rows_updated = 0
-
-    processed_group_keys = set()
+    processed_groups = set()
 
     for row in catalog_rows:
 
         domain = clean_csv_value(
-            row.get(
-                "domain"
-            )
+            row.get("domain")
         )
 
         group_code = csv_int(
-            row.get(
-                "group_code"
-            ),
+            row.get("group_code"),
             default=0
         )
 
         group_name = clean_csv_value(
-            row.get(
-                "group_name"
-            )
+            row.get("group_name")
         )
 
         service_code = csv_int(
-            row.get(
-                "service_code"
-            ),
+            row.get("service_code"),
             default=0
         )
 
         service_item = clean_csv_value(
-            row.get(
-                "service_item"
-            )
+            row.get("service_item")
+        )
+
+        service_type_match = clean_csv_value(
+            row.get("service_type_match")
         )
 
         service_category = clean_csv_value(
-            row.get(
-                "service_category"
-            )
+            row.get("service_category")
         )
 
         track_for_maintenance_due = csv_bool(
-            row.get(
-                "track_for_maintenance_due"
-            )
+            row.get("track_for_maintenance_due")
         )
 
         default_miles_interval = csv_int(
-            row.get(
-                "default_miles_interval"
-            ),
+            row.get("default_miles_interval"),
             default=0
         )
 
         default_period_months = csv_int(
-            row.get(
-                "default_period_months"
-            ),
+            row.get("default_period_months"),
             default=0
         )
 
         notes = clean_csv_value(
-            row.get(
-                "notes"
-            )
+            row.get("notes")
         )
 
         if (
@@ -474,6 +591,133 @@ def migration_003_populate_service_catalog_fields(
         ):
 
             continue
+
+        group_key = (
+            domain,
+            group_code
+        )
+
+        group_id = find_group_id(
+            domain,
+            group_code
+        )
+
+        if group_id is None:
+
+            group_id = connection.execute(
+                text(
+                    "INSERT INTO service_groups "
+                    "(name, display_order, inactive, "
+                    "domain, group_code, notes) "
+                    "VALUES "
+                    "(:name, :order, 0, :domain, :code, NULL)"
+                ),
+                {
+                    "name": group_name,
+                    "order": group_code,
+                    "domain": domain,
+                    "code": group_code
+                }
+            ).lastrowid
+
+            groups_inserted += 1
+
+        elif group_key not in processed_groups:
+
+            connection.execute(
+                text(
+                    "UPDATE service_groups SET "
+                    "domain = :domain, "
+                    "group_code = :code "
+                    "WHERE id = :id"
+                ),
+                {
+                    "domain": domain,
+                    "code": group_code,
+                    "id": group_id
+                }
+            )
+
+            groups_updated += 1
+
+        processed_groups.add(
+            group_key
+        )
+
+        item_id = find_item_id(
+            domain,
+            service_code
+        )
+
+        item_values = {
+            "group_id": group_id,
+            "service_type_match": service_type_match,
+            "notes": notes,
+            "domain": domain,
+            "code": service_code,
+            "category": service_category,
+            "track": 1 if track_for_maintenance_due else 0,
+            "miles": default_miles_interval,
+            "months": default_period_months
+        }
+
+        if item_id is None:
+
+            connection.execute(
+                text(
+                    "INSERT INTO service_items "
+                    "(group_id, item_name, service_type_match, "
+                    "display_order, inactive, notes, domain, "
+                    "service_code, service_category, "
+                    "track_for_maintenance_due, "
+                    "default_miles_interval, "
+                    "default_period_months) "
+                    "VALUES "
+                    "(:group_id, :item_name, :service_type_match, "
+                    ":order, 0, :notes, :domain, :code, "
+                    ":category, :track, :miles, :months)"
+                ),
+                dict(
+                    item_values,
+                    item_name=service_item,
+                    order=service_code
+                )
+            )
+
+            items_inserted += 1
+
+        else:
+
+            connection.execute(
+                text(
+                    "UPDATE service_items SET "
+                    "group_id = :group_id, "
+                    "service_type_match = :service_type_match, "
+                    "notes = :notes, "
+                    "domain = :domain, "
+                    "service_code = :code, "
+                    "service_category = :category, "
+                    "track_for_maintenance_due = :track, "
+                    "default_miles_interval = :miles, "
+                    "default_period_months = :months "
+                    "WHERE id = :id"
+                ),
+                dict(
+                    item_values,
+                    id=item_id
+                )
+            )
+
+            items_updated += 1
+
+    print(
+        "Migration 003 populated the Service Catalog: "
+        f"{groups_inserted} groups added, "
+        f"{groups_updated} groups updated, "
+        f"{items_inserted} items added, "
+        f"{items_updated} items updated"
+    )
+
 
 # --------------------------------------------------
 # Migration 004: Unique Service Catalog Codes
@@ -512,6 +756,151 @@ def migration_004_unique_service_catalog_codes(
             "Migration 004 requires the "
             "service_items table."
         )
+
+    # ----------------------------------------------
+    # Validate Service Group Codes
+    # ----------------------------------------------
+
+    missing_group_codes = connection.execute(
+        text(
+            """
+            SELECT COUNT(*)
+            FROM service_groups
+            WHERE
+                domain IS NULL
+                OR TRIM(domain) = ''
+                OR group_code IS NULL
+            """
+        )
+    ).scalar_one()
+
+    if missing_group_codes > 0:
+
+        raise RuntimeError(
+            "Migration 004 cannot create the "
+            "Service Group unique index because "
+            f"{missing_group_codes} row(s) have a "
+            "missing domain or group_code."
+        )
+
+    duplicate_group_codes = connection.execute(
+        text(
+            """
+            SELECT
+                domain,
+                group_code,
+                COUNT(*) AS duplicate_count
+            FROM service_groups
+            GROUP BY
+                domain,
+                group_code
+            HAVING COUNT(*) > 1
+            """
+        )
+    ).fetchall()
+
+    if duplicate_group_codes:
+
+        raise RuntimeError(
+            "Migration 004 found duplicate "
+            "Service Group codes: "
+            f"{duplicate_group_codes}"
+        )
+
+    # ----------------------------------------------
+    # Validate Service Item Codes
+    # ----------------------------------------------
+
+    missing_service_codes = connection.execute(
+        text(
+            """
+            SELECT COUNT(*)
+            FROM service_items
+            WHERE
+                domain IS NULL
+                OR TRIM(domain) = ''
+                OR service_code IS NULL
+            """
+        )
+    ).scalar_one()
+
+    if missing_service_codes > 0:
+
+        raise RuntimeError(
+            "Migration 004 cannot create the "
+            "Service Item unique index because "
+            f"{missing_service_codes} row(s) have a "
+            "missing domain or service_code."
+        )
+
+    duplicate_service_codes = connection.execute(
+        text(
+            """
+            SELECT
+                domain,
+                service_code,
+                COUNT(*) AS duplicate_count
+            FROM service_items
+            GROUP BY
+                domain,
+                service_code
+            HAVING COUNT(*) > 1
+            """
+        )
+    ).fetchall()
+
+    if duplicate_service_codes:
+
+        raise RuntimeError(
+            "Migration 004 found duplicate "
+            "Service Item codes: "
+            f"{duplicate_service_codes}"
+        )
+
+    # ----------------------------------------------
+    # Create Unique Service Group Index
+    # ----------------------------------------------
+
+    connection.execute(
+        text(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS
+                ux_service_groups_domain_group_code
+            ON service_groups (
+                domain,
+                group_code
+            )
+            """
+        )
+    )
+
+    print(
+        "Migration 004 created unique index: "
+        "service_groups(domain, group_code)"
+    )
+
+    # ----------------------------------------------
+    # Create Unique Service Item Index
+    # ----------------------------------------------
+
+    connection.execute(
+        text(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS
+                ux_service_items_domain_service_code
+            ON service_items (
+                domain,
+                service_code
+            )
+            """
+        )
+    )
+
+    print(
+        "Migration 004 created unique index: "
+        "service_items(domain, service_code)"
+    )
+
 
 # --------------------------------------------------
 # Migration 005: Vehicle Acquisition Baseline
@@ -985,148 +1374,46 @@ def migration_013_house_table(
         "Migration 013 created houses table"
     )
 
-    # ----------------------------------------------
-    # Validate Service Group Codes
-    # ----------------------------------------------
 
-    missing_group_codes = connection.execute(
-        text(
-            """
-            SELECT COUNT(*)
-            FROM service_groups
-            WHERE
-                domain IS NULL
-                OR TRIM(domain) = ''
-                OR group_code IS NULL
-            """
-        )
-    ).scalar_one()
+# --------------------------------------------------
+# Migration 014: House Property Details
+# --------------------------------------------------
 
-    if missing_group_codes > 0:
+def migration_014_house_property_details(
+    connection
+):
+    """
+    Add property detail columns to the houses table.
 
-        raise RuntimeError(
-            "Migration 004 cannot create the "
-            "Service Group unique index because "
-            f"{missing_group_codes} row(s) have a "
-            "missing domain or group_code."
-        )
+    These are the fields the Add / Edit House forms
+    already collect and the templates already render.
+    All nullable: a property can be entered by hand
+    with none of them known.
+    """
 
-    duplicate_group_codes = connection.execute(
-        text(
-            """
-            SELECT
-                domain,
-                group_code,
-                COUNT(*) AS duplicate_count
-            FROM service_groups
-            GROUP BY
-                domain,
-                group_code
-            HAVING COUNT(*) > 1
-            """
-        )
-    ).fetchall()
+    add_column_if_missing(
+        connection,
+        "houses",
+        "property_type",
+        "TEXT"
+    )
 
-    if duplicate_group_codes:
+    add_column_if_missing(
+        connection,
+        "houses",
+        "bedrooms",
+        "INTEGER"
+    )
 
-        raise RuntimeError(
-            "Migration 004 found duplicate "
-            "Service Group codes: "
-            f"{duplicate_group_codes}"
-        )
-
-    # ----------------------------------------------
-    # Validate Service Item Codes
-    # ----------------------------------------------
-
-    missing_service_codes = connection.execute(
-        text(
-            """
-            SELECT COUNT(*)
-            FROM service_items
-            WHERE
-                domain IS NULL
-                OR TRIM(domain) = ''
-                OR service_code IS NULL
-            """
-        )
-    ).scalar_one()
-
-    if missing_service_codes > 0:
-
-        raise RuntimeError(
-            "Migration 004 cannot create the "
-            "Service Item unique index because "
-            f"{missing_service_codes} row(s) have a "
-            "missing domain or service_code."
-        )
-
-    duplicate_service_codes = connection.execute(
-        text(
-            """
-            SELECT
-                domain,
-                service_code,
-                COUNT(*) AS duplicate_count
-            FROM service_items
-            GROUP BY
-                domain,
-                service_code
-            HAVING COUNT(*) > 1
-            """
-        )
-    ).fetchall()
-
-    if duplicate_service_codes:
-
-        raise RuntimeError(
-            "Migration 004 found duplicate "
-            "Service Item codes: "
-            f"{duplicate_service_codes}"
-        )
-
-    # ----------------------------------------------
-    # Create Unique Service Group Index
-    # ----------------------------------------------
-
-    connection.execute(
-        text(
-            """
-            CREATE UNIQUE INDEX IF NOT EXISTS
-                ux_service_groups_domain_group_code
-            ON service_groups (
-                domain,
-                group_code
-            )
-            """
-        )
+    add_column_if_missing(
+        connection,
+        "houses",
+        "bathrooms",
+        "REAL"
     )
 
     print(
-        "Migration 004 created unique index: "
-        "service_groups(domain, group_code)"
-    )
-
-    # ----------------------------------------------
-    # Create Unique Service Item Index
-    # ----------------------------------------------
-
-    connection.execute(
-        text(
-            """
-            CREATE UNIQUE INDEX IF NOT EXISTS
-                ux_service_items_domain_service_code
-            ON service_items (
-                domain,
-                service_code
-            )
-            """
-        )
-    )
-
-    print(
-        "Migration 004 created unique index: "
-        "service_items(domain, service_code)"
+        "Migration 014 added house property detail columns"
     )
 
 
@@ -1199,10 +1486,12 @@ MIGRATIONS = [
         "id": "013",
         "name": "house_table",
         "function": migration_013_house_table
+    },
+    {
+        "id": "014",
+        "name": "house_property_details",
+        "function": migration_014_house_property_details
     }
-    
-
-
 ]
 
 

@@ -507,6 +507,44 @@ class Document(Base):
         Boolean,
         default=False
     )
+
+    # ----------------------------------------------
+    # House documents (migration 019)
+    #
+    # vehicle_id stays NULL for these. The two
+    # domains are kept apart by which id is set,
+    # and each router filters on its own id column.
+    # ----------------------------------------------
+
+    house_id = Column(
+        Integer,
+        ForeignKey("houses.id"),
+        nullable=True,
+        index=True
+    )
+
+    place_id = Column(
+        Integer,
+        ForeignKey("places.id"),
+        nullable=True
+    )
+
+    device_id = Column(
+        Integer,
+        ForeignKey("devices.id"),
+        nullable=True,
+        index=True
+    )
+
+    why = Column(String)
+
+    kind = Column(String)
+
+    doc_year = Column(String)
+
+    given_name = Column(String)
+
+
 class MaintenanceSchedule(Base):
     __tablename__ = "maintenance_schedule"
 

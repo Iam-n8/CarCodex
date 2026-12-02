@@ -1,0 +1,370 @@
+<!-- house_inventory.html -->
+{% extends "base.html" %}
+
+{% macro device_form(house, place, asset_types) %}
+<form action="/house/{{ house.id }}/device-add" method="post" class="device-form">
+    <input type="hidden" name="place_id" value="{{ place.id }}">
+
+    <input type="text" name="name" placeholder="Device name — e.g. Water Heater" required style="flex:1 1 220px">
+
+    <select name="asset_type">
+        <option value="">Type…</option>
+        {% for value, label in asset_types %}
+            <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+    </select>
+
+    <input type="text" name="serial" placeholder="Serial" style="width:150px">
+
+    <input type="number" name="qty" value="1" min="1" title="How many?" style="width:80px">
+
+    <input type="date" name="warranty_expiry" title="Warranty expires" style="width:160px">
+
+    <input type="text" name="purchase_price" placeholder="$ Price paid" title="What it cost to buy" style="width:120px">
+
+    <button type="submit" class="primary-btn">+ Add Device</button>
+
+    <details style="flex:1 1 100%; margin-top:4px">
+        <summary class="meta" style="cursor:pointer">More fields (manufacturer, model, installed date, notes)</summary>
+        <div class="device-form" style="border:0; padding-top:8px">
+            <input type="text" name="manufacturer" placeholder="Manufacturer" style="width:160px">
+            <input type="text" name="model_name" placeholder="Model" style="width:160px">
+            <input type="date" name="installed_on" title="Installed on" style="width:160px">
+            <input type="date" name="purchased_on" title="Purchased on" style="width:160px">
+            <input type="text" name="purchase_vendor" placeholder="Bought from" style="width:170px">
+            <input type="text" name="notes" placeholder="Notes" style="flex:1 1 240px">
+        </div>
+    </details>
+</form>
+{% endmacro %}
+
+{% macro device_row(house, device, device_state, device_hint, indent) %}
+{% set st = device_state.get(device.id) or {"status": "none", "days": None} %}
+<div class="device-row{% if indent %} indent{% endif %}">
+    <a href="/house/{{ house.id }}/device/{{ device.id }}" class="device-name">{{ device.name|e }}</a>
+    {% if device.serial %}<span class="meta sn">SN {{ device.serial|e }}</span>{% endif %}
+    {% if device.qty > 1 %}<span class="meta">qty {{ device.qty }}</span>{% endif %}
+    <span class="meta dev-type">{{ asset_type_label(device.asset_type) }}</span>
+    <span class="due due-{{ st.status }}">{{ device_hint(st.days) }}</span>
+</div>
+{% endmacro %}
+
+{% block content %}
+
+<h1>{{ house.name|e }}</h1>
+
+<p class="muted">
+    {{ house.address }}{% if house.city %}, {{ house.city }}{% endif %}
+    {% if house.state %} {{ house.state }}{% endif %}
+    {% if house.zip_code %} {{ house.zip_code }}{% endif %}
+</p>
+
+<p>
+    <a href="/house/{{ house.id }}" class="nav-link">← House Details</a>
+    &nbsp;·&nbsp;
+    <a href="/house/{{ house.id }}/edit" class="nav-link">✏️ Edit House</a>
+    &nbsp;·&nbsp;
+    <a href="/service-catalog-ui?domain=House" class="nav-link">House Service Catalog</a>
+</p>
+
+{% if show_archived %}
+    <p><a href="/house/{{ house.id }}/inventory" class="nav-link">← Back to active inventory</a></p>
+{% else %}
+    <p><a href="/house/{{ house.id }}/inventory?archived=1" class="nav-link">View archived devices</a></p>
+{% endif %}
+
+<p class="money-strip">
+    <span><strong>{{ money(purchase_total) }}</strong> purchase value</span>
+    <span><strong>{{ money(service_spend) }}</strong> spent on repairs</span>
+</p>
+
+{% if error == "serial_taken" %}
+    <p class="error-box">That serial number is already on file for another device.</p>
+{% endif %}
+
+{% if request.query_params.get("error") == "serial_taken" %}
+    <p class="error-box">That serial number is already on file for another device.</p>
+{% endif %}
+
+<hr>
+
+<h2>Rooms</h2>
+
+{% if tiles %}
+    <div class="tile-row">
+        {% for tile in tiles %}
+            <a class="rag-tile rag-{{ tile.state.status }}"
+               href="{% if tile.room %}#room-{{ tile.room.id }}{% else %}#room-unassigned{% endif %}">
+                <span class="tile-name">
+                    {% if tile.room %}{{ tile.room.name|e }}{% else %}Unassigned{% endif %}
+                </span>
+                <span class="tile-note">
+                    {% if tile.state.late %}
+                        {{ tile.state.late }} overdue
+                    {% elif tile.state.soon %}
+                        {{ tile.state.soon }} due soon
+                    {% elif tile.state.status == "none" %}
+                        not scheduled
+                    {% else %}
+                        up to date
+                    {% endif %}
+                </span>
+            </a>
+        {% endfor %}
+    </div>
+
+    <p class="meta">
+        Red = overdue · Amber = due within {{ due_soon_days }} days ·
+        Green = up to date · Grey = nothing scheduled yet
+    </p>
+{% endif %}
+
+{% if not rooms and not unassigned %}
+    <p class="muted">No rooms yet. Start with one of these, or type your own:</p>
+    <div class="chips">
+        {% for suggested in ["Kitchen", "Living Room", "Bedroom", "Bathroom", "Garage", "Utility Room", "Laundry", "Basement", "Office", "Dining Room"] %}
+            <form action="/house/{{ house.id }}/room-add" method="post" class="chip-form">
+                <input type="hidden" name="name" value="{{ suggested }}">
+                <button type="submit" class="chip">{{ suggested }}</button>
+            </form>
+        {% endfor %}
+    </div>
+{% endif %}
+
+<form action="/house/{{ house.id }}/room-add" method="post" class="room-add">
+    <input type="text" name="name" placeholder="New room name — e.g. Basement" required>
+    <select name="parent_id">
+        <option value="">Top level</option>
+        {% for room in rooms %}
+            <option value="{{ room.id }}">inside {{ room.name|e }}</option>
+        {% endfor %}
+    </select>
+    <button type="submit" class="primary-btn">+ Add Room</button>
+</form>
+
+{% for room in rooms %}
+
+    <div class="room-block" id="room-{{ room.id }}">
+
+        <div class="room-head">
+            <span class="room-name">{{ room.name|e }}</span>
+            {% set room_total = room_count.get(room.id, (devices_by_place.get(room.id) or [])|length) %}
+            <span class="count">
+                {{ room_total }} device{{ "" if room_total == 1 else "s" }}
+            </span>
+
+            <form action="/house/{{ house.id }}/room/{{ room.id }}/archive" method="post"
+                  onsubmit="return confirm('Archive {{ room.name|e }}? Devices in it move to Unassigned.');">
+                <button type="submit" class="link-btn">Archive room</button>
+            </form>
+        </div>
+
+        {% for device in devices_by_place.get(room.id) or [] %}
+            {{ device_row(house, device, device_state, device_hint, false) }}
+        {% endfor %}
+
+        {% for child in children.get(room.id) or [] %}
+            <div class="subroom">
+                <div class="room-head">
+                    <span class="room-name small">{{ child.name|e }}</span>
+                    <span class="count">
+                        {{ (devices_by_place.get(child.id) or [])|length }} device{{ "" if (devices_by_place.get(child.id) or [])|length == 1 else "s" }}
+                    </span>
+                </div>
+                {% for device in devices_by_place.get(child.id) or [] %}
+                    {{ device_row(house, device, device_state, device_hint, true) }}
+                {% endfor %}
+                <details class="add-device">
+                    <summary class="meta">+ Add device</summary>
+                    {{ device_form(house, child, asset_types) }}
+                </details>
+            </div>
+        {% endfor %}
+
+        <details class="add-device">
+            <summary class="meta">+ Add device</summary>
+            {{ device_form(house, room, asset_types) }}
+        </details>
+
+    </div>
+
+{% endfor %}
+
+{% if unassigned %}
+    <div class="room-block unassigned" id="room-unassigned">
+        <div class="room-head">
+            <span class="room-name muted">Unassigned</span>
+            <span class="count">{{ unassigned|length }} device{{ "" if unassigned|length == 1 else "s" }}</span>
+        </div>
+        {% for device in unassigned %}
+            {{ device_row(house, device, device_state, device_hint, false) }}
+        {% endfor %}
+        <p class="meta">Give each one a room when you get a chance — or leave them here.</p>
+    </div>
+{% endif %}
+
+<style>
+    .muted { color: #9ca3af; }
+    .nav-link { color: #60a5fa; text-decoration: none; }
+    .nav-link:hover { text-decoration: underline; }
+
+    .room-block {
+        background: #1f2937;
+        border: 1px solid #374151;
+        border-radius: 10px;
+        margin: 14px 0;
+        padding: 14px 16px;
+    }
+    .room-block.unassigned { border-style: dashed; }
+
+    .room-head { display: flex; align-items: center; gap: 12px; }
+    .room-name { font-size: 17px; font-weight: 600; }
+    .room-name.small { font-size: 15px; }
+    .count { color: #9ca3af; font-size: 13px; }
+    .room-head form { margin-left: auto; }
+
+    .device-row {
+        display: flex;
+        gap: 10px;
+        padding: 9px 0 9px 10px;
+        border-top: 1px solid #2b3543;
+        margin-top: 8px;
+    }
+    .device-row.indent { padding-left: 26px; }
+    .device-name {
+        color: #60a5fa;
+        text-decoration: none;
+        font-weight: 500;
+    }
+    .device-name:hover { text-decoration: underline; }
+
+    .device-row:hover { background: #232e3e; }
+    .device-row .dev-type { margin-left: 8px; }
+
+    .due {
+        margin-left: auto;
+        white-space: nowrap;
+        font-size: 13px;
+        padding: 2px 9px;
+        border-radius: 99px;
+        border: 1px solid transparent;
+    }
+    .due-late  { color: #fecaca; background: #7f1d1d; border-color: #b91c1c; }
+    .due-soon  { color: #fde68a; background: #78350f; border-color: #b45309; }
+    .due-ok    { color: #bbf7d0; background: #14532d; border-color: #166534; }
+    .due-none  { color: #9ca3af; background: transparent; border-color: #374151; }
+
+    .tile-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin: 12px 0 6px;
+    }
+    .rag-tile {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 132px;
+        padding: 10px 14px;
+        border-radius: 10px;
+        border: 1px solid #374151;
+        border-left-width: 5px;
+        background: #1f2937;
+        text-decoration: none;
+        color: #e5e7eb;
+    }
+    .rag-tile:hover { background: #263244; }
+    .tile-name { font-weight: 600; font-size: 14px; }
+    .tile-note { font-size: 12px; color: #9ca3af; }
+
+    .rag-late  { border-left-color: #dc2626; }
+    .rag-late  .tile-note { color: #fca5a5; }
+    .rag-soon  { border-left-color: #f59e0b; }
+    .rag-soon  .tile-note { color: #fcd34d; }
+    .rag-ok    { border-left-color: #22c55e; }
+    .rag-none  { border-left-color: #4b5563; }
+    .rag-none  .tile-note { color: #6b7280; }
+
+    .add-device { margin-top: 10px; }
+    .add-device summary { cursor: pointer; }
+    .add-device summary:hover { color: #60a5fa; }
+    .add-device .device-form { margin-top: 8px; }
+    .meta { color: #9ca3af; font-size: 13px; margin-top: 2px; }
+    .sn { font-family: ui-monospace, Consolas, monospace; }
+
+    .subroom {
+        margin: 10px 0 0 22px;
+        padding: 10px 12px;
+        border-left: 2px solid #374151;
+    }
+
+    .room-add, .device-form {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        margin-top: 14px;
+    }
+    .device-form { margin-top: 12px; padding-top: 12px; border-top: 1px solid #2b3543; }
+
+    input, select {
+        background: #111827;
+        color: #e5e7eb;
+        border: 1px solid #374151;
+        border-radius: 7px;
+        padding: 8px 10px;
+        font-size: 14px;
+    }
+    input::placeholder { color: #6b7280; }
+
+    .primary-btn {
+        background: #2563eb;
+        color: #fff;
+        border: none;
+        border-radius: 7px;
+        padding: 9px 14px;
+        cursor: pointer;
+        font-size: 14px;
+    }
+    .link-btn {
+        background: none;
+        border: none;
+        color: #9ca3af;
+        cursor: pointer;
+        font-size: 13px;
+        padding: 0;
+    }
+    .link-btn:hover { color: #f87171; }
+
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+    .chip-form { display: inline; }
+    .chip {
+        background: #111827;
+        border: 1px solid #374151;
+        color: #d1d5db;
+        border-radius: 99px;
+        padding: 7px 14px;
+        cursor: pointer;
+        font-size: 13px;
+    }
+    .chip:hover { border-color: #60a5fa; color: #60a5fa; }
+
+    .money-strip {
+        display: flex;
+        gap: 26px;
+        margin: 6px 0 14px;
+        color: #9ca3af;
+        font-size: 13px;
+    }
+    .money-strip strong { color: #e5e7eb; font-size: 15px; }
+
+    .error-box {
+        background: #7f1d1d;
+        border: 1px solid #b91c1c;
+        color: #fecaca;
+        border-radius: 8px;
+        padding: 10px 14px;
+    }
+</style>
+
+{% endblock %}

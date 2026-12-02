@@ -11,108 +11,241 @@
     </a>
 </p>
 
+{% if error %}
+<div class="lookup-status error">
+    {{ error }}
+    {% if duplicate_url %}
+        <a href="{{ duplicate_url }}" class="nav-link">Open the existing record →</a>
+    {% endif %}
+</div>
+{% endif %}
+
 <form id="houseForm" action="/house-add" method="post" class="house-form">
     <div class="form-section">
         <label>
             Street Address
-            <input type="text" id="address" name="address" required>
+            <input type="text" id="address" name="address" required
+                   value="{{ values.address or '' }}">
         </label>
 
         <label>
             City
-            <input type="text" id="city" name="city" required>
+            <input type="text" id="city" name="city" required
+                   value="{{ values.city or '' }}">
         </label>
 
         <label>
             State
-            <input type="text" id="state" name="state" maxlength="2" required value="FL">
+            <input type="text" id="state" name="state" maxlength="2" required
+                   value="{{ values.state or 'FL' }}">
         </label>
 
         <label>
             ZIP Code
-            <input type="text" id="zip_code" name="zip_code" required>
+            <input type="text" id="zip_code" name="zip_code" required
+                   value="{{ values.zip_code or '' }}">
         </label>
 
-        <button type="button" id="lookupBtn" class="lookup-btn">🔍 Lookup Property</button>
+        <button type="button" id="lookupBtn" class="lookup-btn">🔍 Verify &amp; Lookup</button>
     </div>
 
     <div id="lookupStatus" class="lookup-status" style="display:none;"></div>
 
     <label>
         County
-        <input type="text" id="county" name="county" required>
+        <input type="text" id="county" name="county"
+               value="{{ values.county or '' }}">
+    </label>
+
+    <label>
+        Parcel ID
+        <input type="text" id="parcel_id" name="parcel_id"
+               value="{{ values.parcel_id or '' }}"
+               placeholder="Filled from the county record">
+    </label>
+
+    <label>
+        Nickname
+        <input type="text" id="name" name="name"
+               value="{{ values.name or '' }}"
+               placeholder="Optional, defaults to the address">
     </label>
 
     <label>
         Property Type
-        <select name="property_type">
-            <option value="Single Family">Single Family</option>
-            <option value="Condo">Condo</option>
-            <option value="Townhome">Townhome</option>
-            <option value="Multi Family">Multi Family</option>
+        <select name="property_type" id="property_type">
+            {% set chosen = values.property_type or 'Single Family' %}
+            <option value="Single Family" {% if chosen == 'Single Family' %}selected{% endif %}>Single Family</option>
+            <option value="Condo" {% if chosen == 'Condo' %}selected{% endif %}>Condo</option>
+            <option value="Townhome" {% if chosen == 'Townhome' %}selected{% endif %}>Townhome</option>
+            <option value="Multi Family" {% if chosen == 'Multi Family' %}selected{% endif %}>Multi Family</option>
         </select>
     </label>
 
     <label>
         Bedrooms
-        <input type="number" name="bedrooms" min="0">
+        <input type="number" id="bedrooms" name="bedrooms" min="0"
+               value="{{ values.bedrooms or '' }}">
     </label>
 
     <label>
         Bathrooms
-        <input type="number" name="bathrooms" min="0" step="0.5">
+        <input type="number" id="bathrooms" name="bathrooms" min="0" step="0.5"
+               value="{{ values.bathrooms or '' }}">
     </label>
 
-    <button type="submit">Save House</button>
+    <button type="submit" id="saveBtn">Save House</button>
 </form>
 
 <script>
-    document.getElementById('lookupBtn').addEventListener('click', async function() {
-        const address = document.getElementById('address').value;
-        const city = document.getElementById('city').value;
-        const state = document.getElementById('state').value;
-        const zipCode = document.getElementById('zip_code').value;
-        const statusDiv = document.getElementById('lookupStatus');
+    const addressInput = document.getElementById('address');
+    const cityInput = document.getElementById('city');
+    const stateInput = document.getElementById('state');
+    const zipInput = document.getElementById('zip_code');
+    const countyInput = document.getElementById('county');
+    const parcelInput = document.getElementById('parcel_id');
+    const bedroomsInput = document.getElementById('bedrooms');
+    const bathroomsInput = document.getElementById('bathrooms');
+    const saveBtn = document.getElementById('saveBtn');
+    const statusDiv = document.getElementById('lookupStatus');
 
-        if (!address || !city || !state || !zipCode) {
-            statusDiv.textContent = '❌ Please fill in all address fields first';
-            statusDiv.className = 'lookup-status error';
-            statusDiv.style.display = 'block';
+    const VERDICT_LABELS = {
+        confirmed: ['success', '✅ Address confirmed by the US Census geocoder.'],
+        unconfirmed: ['warning', '⚠️ Census has no address range for this street. Double-check the spelling and ZIP.'],
+        error: ['error', '❌ Census lookup unavailable. You can still save the address.'],
+    };
+
+    function showStatus(kind, message, extraHtml) {
+        statusDiv.className = 'lookup-status ' + kind;
+        statusDiv.innerHTML = message + (extraHtml || '');
+        statusDiv.style.display = 'block';
+    }
+
+    function fillIfBlank(element, value) {
+        if (!value) { return false; }
+        if (!element.value.trim()) {
+            element.value = value;
+            return true;
+        }
+        return false;
+    }
+
+    function setDuplicateState(duplicate) {
+        if (duplicate) {
+            saveBtn.disabled = true;
+            showStatus(
+                'error',
+                '⚠️ This address is already on file: ' +
+                duplicate.name + ' (' + duplicate.address + ', ' + duplicate.city + ' ' + duplicate.zip_code + '). ',
+                '<a href="' + duplicate.url + '" class="nav-link">Open it →</a>'
+            );
+        } else {
+            saveBtn.disabled = false;
+        }
+    }
+
+    async function checkDuplicate() {
+        if (!addressInput.value.trim() || !cityInput.value.trim() || !zipInput.value.trim()) {
             return;
         }
 
-        statusDiv.textContent = '⏳ Looking up property...';
-        statusDiv.className = 'lookup-status info';
-        statusDiv.style.display = 'block';
-
-        const formData = new FormData();
-        formData.append('address', address);
-        formData.append('city', city);
-        formData.append('state', state);
-        formData.append('zip_code', zipCode);
+        const body = new FormData();
+        body.append('address', addressInput.value);
+        body.append('city', cityInput.value);
+        body.append('zip_code', zipInput.value);
 
         try {
-            const response = await fetch('/house/lookup', {
-                method: 'POST',
-                body: formData,
-            });
+            const response = await fetch('/house/check-duplicate', { method: 'POST', body: body });
+            const result = await response.json();
+            setDuplicateState(result.duplicate ? result : null);
+        } catch (error) {
+            // A failed pre-check must not block saving
+            saveBtn.disabled = false;
+        }
+    }
 
+    document.getElementById('lookupBtn').addEventListener('click', async function () {
+        const address = addressInput.value.trim();
+        const city = cityInput.value.trim();
+        const state = stateInput.value.trim();
+        const zipCode = zipInput.value.trim();
+
+        if (!address || !city || !state || !zipCode) {
+            showStatus('error', '❌ Fill in street, city, state and ZIP first.');
+            return;
+        }
+
+        showStatus('info', '⏳ Verifying address and querying county records…');
+        saveBtn.disabled = true;
+
+        const body = new FormData();
+        body.append('address', address);
+        body.append('city', city);
+        body.append('state', state);
+        body.append('zip_code', zipCode);
+
+        try {
+            const response = await fetch('/house/lookup', { method: 'POST', body: body });
             const result = await response.json();
 
-            if (result.success) {
-                document.getElementById('county').value = result.parcel.county || city;
-                statusDiv.textContent = '✅ Property found! County filled in.';
-                statusDiv.className = 'lookup-status success';
-            } else {
-                document.getElementById('county').value = 'Sarasota';
-                statusDiv.textContent = '⚠️ ' + result.parcel.message;
-                statusDiv.className = 'lookup-status warning';
+            const verification = result.verification || {};
+            const parcel = result.parcel || {};
+            const label = VERDICT_LABELS[verification.verdict] || VERDICT_LABELS.error;
+
+            let message = label[1];
+            let kind = label[0];
+
+            if (verification.standardized) {
+                message += '<br><small>Standardized: ' + verification.standardized + '</small>';
             }
+
+            if (verification.county) {
+                fillIfBlank(countyInput, verification.county);
+                message += '<br><small>County: ' + verification.county + ' County</small>';
+            }
+
+            if (parcel.status === 'found') {
+                message += '<br><strong>County parcel ' + (parcel.parcel_id || '') + '</strong>';
+                message += '<br><small>' + (parcel.full_address || '') + '</small>';
+
+                if (parcel.owner) {
+                    message += '<br><small>Owner of record: ' + parcel.owner + '</small>';
+                }
+                if (parcel.bedrooms !== null && parcel.bedrooms !== undefined) {
+                    message += '<br><small>Bedrooms ' + parcel.bedrooms +
+                               ', bathrooms ' + parcel.bathrooms +
+                               ', ' + (parcel.living_area || '?') + ' sq ft' +
+                               (parcel.year_built ? ', built ' + parcel.year_built : '') + '</small>';
+                }
+
+                fillIfBlank(parcelInput, parcel.parcel_id);
+                fillIfBlank(bedroomsInput, parcel.bedrooms);
+                fillIfBlank(bathroomsInput, parcel.bathrooms);
+                fillIfBlank(zipInput, parcel.parcel_zip);
+
+                if (parcel.mismatch) {
+                    kind = 'warning';
+                    message += '<br>⚠️ ' + parcel.message;
+                }
+            } else if (parcel.status === 'not_found') {
+                message += '<br><small>' + parcel.message + '</small>';
+            } else if (parcel.status === 'error') {
+                kind = 'warning';
+                message += '<br><small>County lookup failed: ' + parcel.message + '</small>';
+            }
+
+            showStatus(kind, message);
+            await checkDuplicate();
+
         } catch (error) {
-            statusDiv.textContent = '❌ Error: ' + error.message;
-            statusDiv.className = 'lookup-status error';
+            showStatus('error', '❌ Lookup failed: ' + error.message + ' — you can still save.');
+        } finally {
+            saveBtn.disabled = false;
         }
     });
+
+    addressInput.addEventListener('blur', checkDuplicate);
+    zipInput.addEventListener('blur', checkDuplicate);
 </script>
 
 <style>
@@ -156,6 +289,11 @@
         font-weight: bold;
     }
 
+    .house-form button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+
     .lookup-btn {
         background: #10b981 !important;
         padding: 12px !important;
@@ -169,7 +307,8 @@
     .lookup-status {
         padding: 12px;
         border-radius: 6px;
-        margin: 0;
+        margin: 0 0 14px 0;
+        line-height: 1.5;
     }
 
     .lookup-status.success {
@@ -194,6 +333,7 @@
         background: #fef2f2;
         border: 1px solid #ef4444;
         color: #991b1b;
+        margin-bottom: 14px;
     }
 
     .nav-link {

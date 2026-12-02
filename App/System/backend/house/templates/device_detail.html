@@ -1,0 +1,406 @@
+<!-- device_detail.html -->
+{% extends "base.html" %}
+
+{% block content %}
+
+<h1>{{ device.name|e }}</h1>
+
+<p class="muted">
+    {{ house.name|e }}{% if room %} / {{ room.name }}{% else %} / Unassigned{% endif %}
+</p>
+
+<p>
+    <a href="/house/{{ house.id }}/inventory" class="nav-link">← Back to {{ house.name|e }}</a>
+</p>
+
+{% if request.query_params.get("error") == "serial_taken" %}
+    <p class="error-box">That serial number is already on file for another device.</p>
+{% endif %}
+
+{% if device.archived %}
+    <p class="muted">This device is archived. Its history is kept; it is hidden from the room list.</p>
+    <form action="/house/{{ house.id }}/device/{{ device.id }}/restore" method="post">
+        <button type="submit" class="primary-btn">Restore device</button>
+    </form>
+{% endif %}
+
+<div class="card">
+
+    <h2>Details</h2>
+
+    <div class="spec">
+        <span class="tag">Serial</span>
+        <span class="sn">{{ (device.serial or "—")|e }}</span>
+
+        <span class="tag">Type</span>
+        <span>{{ asset_type_label }}</span>
+
+        <span class="tag">Quantity</span>
+        <span>{{ device.qty }}</span>
+
+        <span class="tag">Manufacturer</span>
+        <span>{{ (device.manufacturer or "—")|e }}</span>
+
+        <span class="tag">Model</span>
+        <span>{{ (device.model or "—")|e }}</span>
+
+        <span class="tag">Installed</span>
+        <span>{{ device.installed_on or "—" }}</span>
+
+        <span class="tag">Warranty</span>
+        <span>{{ device.warranty_expiry or "—" }}</span>
+
+        <span class="tag">Purchase price</span>
+        <span>{{ money(device.purchase_price) }}</span>
+
+        <span class="tag">Purchased</span>
+        <span>
+            {{ device.purchased_on or "—" }}
+            {% if device.purchase_vendor %} · {{ device.purchase_vendor|e }}{% endif %}
+        </span>
+
+        <span class="tag">Repairs to date</span>
+        <span>
+            {{ money(service_total) }}
+            {% if records %}<span class="muted">· {{ records|length }} record{{ "" if records|length == 1 else "s" }}</span>{% endif %}
+        </span>
+
+        <span class="tag">Room</span>
+        <span>{{ (room.name if room else "Unassigned")|e }}</span>
+
+        {% if device.notes %}
+            <span class="tag">Notes</span>
+            <span>{{ device.notes|e }}</span>
+        {% endif %}
+    </div>
+
+</div>
+
+<div class="card">
+
+    <h2>Repairs and service</h2>
+
+    {% if records %}
+        <table class="records">
+            <tr>
+                <th>Date</th><th>Work</th><th>Vendor</th><th class="right">Cost</th><th></th>
+            </tr>
+            {% for record in records %}
+                <tr>
+                    <td class="mono">{{ record.performed_on }}</td>
+                    <td>
+                        {{ record.service_item_name|e }}
+                        {% if record.description %}<div class="meta">{{ record.description|e }}</div>{% endif %}
+                        {% if record.invoice_number %}<div class="meta">Invoice {{ record.invoice_number|e }}</div>{% endif %}
+                    </td>
+                    <td>{{ record.vendor|e }}</td>
+                    <td class="right mono">{{ money(record.cost) }}</td>
+                    <td class="right">
+                        <form action="/house/{{ house.id }}/device/{{ device.id }}/service/{{ record.id }}/delete" method="post"
+                              onsubmit="return confirm('Delete this record?');">
+                            <button type="submit" class="link-btn">✕</button>
+                        </form>
+                    </td>
+                </tr>
+            {% endfor %}
+            <tr class="total-row">
+                <td colspan="3">Total</td>
+                <td class="right mono">{{ money(service_total) }}</td>
+                <td></td>
+            </tr>
+        </table>
+    {% else %}
+        <p class="muted">Nothing recorded yet.</p>
+    {% endif %}
+
+    <form action="/house/{{ house.id }}/device/{{ device.id }}/service-add" method="post" class="service-form">
+
+        <input type="date" name="performed_on" title="Date performed — blank means today" style="width:160px">
+
+        <select name="service_item_name" style="flex:1 1 220px">
+            <option value="">Work done…</option>
+            {% for item in catalog_items %}
+                <option value="{{ item.item_name|e }}">{{ item.item_name|e }}</option>
+            {% endfor %}
+            <option value="Other">Other</option>
+        </select>
+
+        <input type="text" name="vendor" placeholder="Vendor" style="width:150px">
+        <input type="text" name="cost" placeholder="$ Cost" style="width:110px">
+
+        <button type="submit" class="primary-btn">+ Add record</button>
+
+        <details style="flex:1 1 100%; margin-top:4px">
+            <summary class="muted" style="cursor:pointer">More (description, invoice, notes)</summary>
+            <div class="service-form" style="border:0; padding-top:8px">
+                <input type="text" name="description" placeholder="Description" style="flex:1 1 220px">
+                <input type="text" name="invoice_number" placeholder="Invoice #" style="width:150px">
+                <input type="text" name="notes" placeholder="Notes" style="flex:1 1 200px">
+            </div>
+        </details>
+
+    </form>
+
+</div>
+
+<div class="card">
+
+    <h2>Maintenance schedule</h2>
+
+    {% if plan_rows %}
+        <table class="records">
+            <tr>
+                <th>Task</th><th>Every</th><th>Last done</th><th>Next due</th><th></th>
+            </tr>
+            {% for row in plan_rows %}
+                <tr>
+                    <td>{{ row.item_name|e }}</td>
+                    <td class="mono">{{ row.interval_months }} mo</td>
+                    <td class="mono">{{ row.last_performed_on or "—" }}</td>
+                    <td>
+                        {% if row.next_due %}
+                            <span class="due {{ row.status }}">{{ row.next_due }}</span>
+                            <div class="meta">{{ row.hint }}</div>
+                        {% else %}
+                            <span class="muted">Add a last-done date below</span>
+                        {% endif %}
+                    </td>
+                    <td class="right" style="white-space:nowrap">
+                        <form action="/house/{{ house.id }}/device/{{ device.id }}/plan/{{ row.plan.id }}/done" method="post" style="display:inline">
+                            <input type="hidden" name="performed_on" value="">
+                            <button type="submit" class="primary-btn small" title="Records today's service and moves the due date">✓ Done</button>
+                        </form>
+                        <form action="/house/{{ house.id }}/device/{{ device.id }}/plan/{{ row.plan.id }}/delete" method="post" style="display:inline"
+                              onsubmit="return confirm('Stop scheduling this task? Service records are kept.');">
+                            <button type="submit" class="link-btn">✕</button>
+                        </form>
+                    </td>
+                </tr>
+            {% endfor %}
+        </table>
+    {% else %}
+        <p class="muted">Nothing scheduled yet. Pick a task below and it starts tracking a due date.</p>
+    {% endif %}
+
+    {% if available_items %}
+        <form action="/house/{{ house.id }}/device/{{ device.id }}/plan-add" method="post" class="service-form">
+
+            <select name="service_item_id" id="plan-item" style="flex:1 1 260px" required>
+                <option value="">Catalog task…</option>
+                {% for item in available_items %}
+                    <option value="{{ item.id }}" data-months="{{ item.default_period_months or '' }}">
+                        {{ item.item_name|e }}{% if item.default_period_months %} · every {{ item.default_period_months }} mo{% endif %}
+                    </option>
+                {% endfor %}
+            </select>
+
+            <input type="number" name="interval_months" id="plan-months" min="1" max="120"
+                   placeholder="Months" style="width:100px">
+
+            <input type="date" name="last_performed_on" title="Last done — leave blank if never"
+                   style="width:160px">
+
+            <button type="submit" class="primary-btn">+ Schedule</button>
+
+            <div class="meta" style="flex:1 1 100%">
+                Months fills in from the catalog; change it if this one is different.
+                Leave the date blank and it starts counting from the first time you press Done.
+            </div>
+        </form>
+    {% elif plan_rows %}
+        <p class="muted" style="margin-top:12px">
+            Every {{ asset_type_label|lower }} catalog task is already scheduled on this device.
+        </p>
+    {% else %}
+        <p class="muted" style="margin-top:12px">
+            No catalog tasks are mapped to {{ asset_type_label|lower }} yet, so there is nothing to schedule.
+            Set the device's Type above, or add items to that catalog group.
+        </p>
+    {% endif %}
+
+</div>
+
+<div class="card">
+
+    <h2>Edit</h2>
+
+    <form action="/house/{{ house.id }}/device/{{ device.id }}/edit" method="post" class="form-grid">
+
+        <label>Name</label>
+        <input type="text" name="name" value="{{ device.name|e }}" required>
+
+        <label>Type</label>
+        <select name="asset_type">
+            <option value="">—</option>
+            {% for value, label in asset_types %}
+                <option value="{{ value }}" {% if device.asset_type == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+
+        <label>Serial</label>
+        <input type="text" name="serial" value="{{ device.serial|e }}">
+
+        <label>Quantity</label>
+        <input type="number" name="qty" value="{{ device.qty }}" min="1">
+
+        <label>Room</label>
+        <select name="place_id">
+            <option value="">Unassigned</option>
+            {% for candidate in rooms %}
+                <option value="{{ candidate.id }}" {% if device.place_id == candidate.id %}selected{% endif %}>
+                    {{ candidate.name|e }}
+                </option>
+            {% endfor %}
+        </select>
+
+        <label>Manufacturer</label>
+        <input type="text" name="manufacturer" value="{{ device.manufacturer|e }}">
+
+        <label>Model</label>
+        <input type="text" name="model_name" value="{{ device.model|e }}">
+
+        <label>Installed</label>
+        <input type="date" name="installed_on" value="{{ device.installed_on or '' }}">
+
+        <label>Warranty expires</label>
+        <input type="date" name="warranty_expiry" value="{{ device.warranty_expiry or '' }}">
+
+        <label>Purchase price</label>
+        <input type="text" name="purchase_price" value="{{ '' if device.purchase_price is none else '%.2f'|format(device.purchase_price) }}" placeholder="e.g. 1200.00">
+
+        <label>Purchased on</label>
+        <input type="date" name="purchased_on" value="{{ device.purchased_on or '' }}">
+
+        <label>Bought from</label>
+        <input type="text" name="purchase_vendor" value="{{ device.purchase_vendor|e }}">
+
+        <label>Notes</label>
+        <input type="text" name="notes" value="{{ (device.notes or '')|e }}">
+
+        <div></div>
+        <div><button type="submit" class="primary-btn">Save</button></div>
+
+    </form>
+
+</div>
+
+<script>
+    (function () {
+        var item = document.getElementById("plan-item");
+        var months = document.getElementById("plan-months");
+        if (!item || !months) { return; }
+        item.addEventListener("change", function () {
+            var picked = item.options[item.selectedIndex];
+            var value = picked ? picked.getAttribute("data-months") : "";
+            if (value && !months.value) { months.value = value; }
+        });
+    })();
+</script>
+
+{% if not device.archived %}
+<form action="/house/{{ house.id }}/device/{{ device.id }}/archive" method="post"
+      onsubmit="return confirm('Archive this device? History is kept.');">
+    <button type="submit" class="link-btn">Archive device</button>
+</form>
+{% endif %}
+
+<style>
+    .muted { color: #9ca3af; }
+    .nav-link { color: #60a5fa; text-decoration: none; }
+    .nav-link:hover { text-decoration: underline; }
+
+    .card {
+        background: #1f2937;
+        border: 1px solid #374151;
+        border-radius: 10px;
+        padding: 16px 18px;
+        margin: 16px 0;
+        max-width: 720px;
+    }
+    h2 { font-size: 16px; margin: 0 0 12px; }
+
+    .spec {
+        display: grid;
+        grid-template-columns: 130px 1fr;
+        gap: 8px 14px;
+        font-size: 14px;
+    }
+    .tag { color: #9ca3af; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+    .sn { font-family: ui-monospace, Consolas, monospace; }
+
+    .due { font-family: ui-monospace, Consolas, monospace; font-weight: 600; }
+    .due.overdue { color: #f87171; }
+    .due.due { color: #fb923c; }
+    .due.soon { color: #fbbf24; }
+    .due.ok { color: #34d399; }
+    .due.unset { color: #9ca3af; }
+
+    .primary-btn.small { padding: 5px 9px; font-size: 12px; }
+
+    .form-grid {
+        display: grid;
+        grid-template-columns: 150px 1fr;
+        gap: 10px 14px;
+        align-items: center;
+    }
+    .form-grid label { color: #9ca3af; font-size: 13px; }
+
+    input, select {
+        background: #111827;
+        color: #e5e7eb;
+        border: 1px solid #374151;
+        border-radius: 7px;
+        padding: 8px 10px;
+        font-size: 14px;
+        width: 100%;
+    }
+
+    .primary-btn {
+        background: #2563eb;
+        color: #fff;
+        border: none;
+        border-radius: 7px;
+        padding: 9px 14px;
+        cursor: pointer;
+        font-size: 14px;
+    }
+    .link-btn { background: none; border: none; color: #9ca3af; cursor: pointer; padding: 0; }
+    .link-btn:hover { color: #f87171; }
+
+    .records { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .records th {
+        text-align: left;
+        color: #9ca3af;
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: .05em;
+        padding: 0 8px 6px 0;
+        font-weight: 500;
+    }
+    .records td { padding: 7px 8px 7px 0; border-top: 1px solid #2b3543; vertical-align: top; }
+    .records .right { text-align: right; }
+    .records .meta { margin-top: 2px; }
+    .records .total-row td { border-top: 2px solid #374151; font-weight: 600; color: #e5e7eb; }
+    .mono { font-family: ui-monospace, Consolas, monospace; }
+
+    .service-form {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        margin-top: 14px;
+        padding-top: 12px;
+        border-top: 1px solid #2b3543;
+    }
+    .meta { color: #9ca3af; font-size: 13px; }
+
+    .error-box {
+        background: #7f1d1d;
+        border: 1px solid #b91c1c;
+        color: #fecaca;
+        border-radius: 8px;
+        padding: 10px 14px;
+    }
+</style>
+
+{% endblock %}

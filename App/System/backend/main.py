@@ -103,7 +103,9 @@ from vehicle.routers import (
 
 from house.routers import (
     house_ui,
-    houses
+    houses,
+    house_inventory_ui,
+    document_house
 )
 
 
@@ -113,17 +115,6 @@ from house.routers import (
 
 app = FastAPI()
 
-from jinja2 import (
-    Environment,
-    FileSystemLoader
-)
-
-template_loader = FileSystemLoader([
-    "templates",
-    "vehicle/templates"
-])
-
-from shared.template_loader import templates
 
 # ==================================================
 # Vehicle Domain Routers
@@ -160,7 +151,8 @@ app.include_router(services.router)
 
 app.include_router(house_ui.router)
 app.include_router(houses.router)
-
+app.include_router(house_inventory_ui.router)
+app.include_router(document_house.router)
 
 
 

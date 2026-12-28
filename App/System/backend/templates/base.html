@@ -128,12 +128,101 @@
             padding: 20px;
             margin-bottom: 20px;
         }
+/* =====================================
+   Dashboard icons (B12)
+   ====================================== */
+
+.dash-icon {
+  width: 48px;
+  height: 48px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: #3a3f47; /* unlit / off state */
+  transition: color 160ms ease, filter 160ms ease;
+}
+
+.dash-icon.is-due {
+  color: #ff9d00; /* amber warning */
+  filter: url(#dash-glow);
+}
+
+.dash-icon.is-overdue {
+  color: #ff3b30; /* red alert */
+  filter: url(#dash-glow);
+}
+
+/* In a due-row the icon sits beside 14px text, so scale it down */
+.dash-icon.due-icon {
+    width: 28px;
+    height: 28px;
+    vertical-align: middle;
+    flex: 0 0 auto;
+}
+/* ============================================================
+   B12d - white plate behind the dashboard pictograms (Update 21)
+   Paste just above the closing style of base.html
+   (after the .dash-icon rules from Update 18).
+   ============================================================ */
+
+.icon-plate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.93);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15), 0 1px 3px rgba(0, 0, 0, 0.35);
+  flex: 0 0 auto;
+  vertical-align: middle;
+}
+
+.icon-plate .dash-icon {
+  margin: 0;
+  width: 30px;
+  height: 30px;
+}
+
+/* maintenance_due.html sizes */
+.icon-plate.history-service-icon {
+  width: 40px;
+  height: 40px;
+  margin: 0 12px 0 0;
+}
+.icon-plate.history-service-icon .dash-icon {
+  width: 26px;
+  height: 26px;
+}
+
+.icon-plate.next-service-icon {
+  width: 54px;
+  height: 54px;
+}
+.icon-plate.next-service-icon .dash-icon {
+  width: 36px;
+  height: 36px;
+}
+
+/* vehicle_detail.html Maintenance block rows */
+.icon-plate.due-icon {
+  width: 32px;
+  height: 32px;
+  margin-right: 2px;
+}
+.icon-plate.due-icon .dash-icon {
+  width: 22px;
+  height: 22px;
+}
 
     </style>
 
 </head>
 
 <body>
+    {% include "icons_sprite.html" %}
 
     <!-- Header -->
 

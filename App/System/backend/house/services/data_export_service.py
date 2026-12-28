@@ -7,8 +7,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from helpers.app_paths import get_house_data_folder
-
 
 class HouseDataExportService:
     """Export house property lookup results to JSON and CSV files."""
@@ -18,28 +16,52 @@ class HouseDataExportService:
         
         Args:
             data_folder: Base folder for storing house data. 
-                        Defaults to YourDataFolder/House/
+                        Defaults to the app's own data folder,
+                        <YourDataFolder>/House/ - never a drive letter.
         """
         if data_folder is None:
-            data_folder = get_house_data_folder()
+            data_folder = self._default_data_folder()
         else:
             data_folder = Path(data_folder)
         
         self.base_folder = Path(data_folder)
         self.base_folder.mkdir(parents=True, exist_ok=True)
 
-    def _get_house_folder(self, house_data: Dict[str, Any]) -> Path:
-        """Create a folder for the house based on its address and ID.
-        
-        Args:
-            house_data: Dictionary with house information including 'id' and 'address'
-        
-        Returns:
-            Path to the house's folder
+    @staticmethod
+    def _default_data_folder() -> Path:
+        """Ask the app where the house folder is.
+
+        helpers.house_documents.houses_root() is the one resolver the
+        rest of the House domain uses, so exports land beside documents.
         """
-        address = house_data.get("address", "Unknown").replace(" ", "_").replace("/", "_")
-        house_id = house_data.get("id", "unknown")
-        folder_name = f"{house_id}_{address}"
+        try:
+            from helpers.house_documents import houses_root
+            return Path(houses_root())
+        except Exception:
+            pass
+
+        here = Path(__file__).resolve()
+        for parent in here.parents:
+            candidate = parent / "YourDataFolder" / "House"
+            if candidate.is_dir():
+                return candidate
+        return here.parents[5] / "YourDataFolder" / "House"
+
+    def _get_house_folder(self, house_data: Dict[str, Any]) -> Path:
+        """Folder for the house.
+
+        The folder name is read from houses.folder_name (decided at
+        creation and stored) and never rebuilt from address text, so
+        editing an address cannot strand files.
+        """
+        folder_name = (house_data.get("folder_name") or "").strip()
+
+        if not folder_name:
+            # Pre-018 rows only; same shape as before.
+            address = house_data.get("address", "Unknown").replace(" ", "_").replace("/", "_")
+            house_id = house_data.get("id", "unknown")
+            folder_name = f"{house_id}_{address}"
+
         house_folder = self.base_folder / folder_name
         house_folder.mkdir(parents=True, exist_ok=True)
         return house_folder

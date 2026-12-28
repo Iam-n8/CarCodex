@@ -1,4 +1,6 @@
 # Vehicle UI Routes
+# vechicle_ui.py
+
 import os
 import requests
 
@@ -52,6 +54,11 @@ from decimal import (
 )
 
 from datetime import datetime
+
+from vehicle.services.vehicle_state import (
+    vehicle_states,
+    due_block
+)
 
 router = APIRouter()
 
@@ -141,7 +148,10 @@ def vehicles_ui(
             ):
                 highest_mileage = visit.mileage
 
-        vehicle.display_mileage = highest_mileage
+    vehicle_state_map = vehicle_states(
+        db,
+        vehicles
+    )
 
     db.close()
 
@@ -150,8 +160,10 @@ def vehicles_ui(
         name="vehicles.html",
         context={
             "request": request,
-            "vehicles": vehicles
+            "vehicles": vehicles,
+            "vehicle_states": vehicle_state_map
         }
+
     )
 @router.get(
     "/vehicle/{vehicle_id}",
@@ -255,6 +267,11 @@ def vehicle_detail(
         Document.vehicle_id == vehicle_id,
         Document.domain == "Vehicle"
     ).all()
+    
+    due_block_data = due_block(
+        db,
+        vehicle
+    )    
 
     db.close()
 
@@ -265,6 +282,8 @@ def vehicle_detail(
         context={
             "request": request,
             "vehicle": vehicle,
+            "due_block": due_block_data,
+
             "visits": visits,
 
             "schedules": schedules,
@@ -797,10 +816,20 @@ def vendor_add_submit(
         name = "Vendor Name Unknown"
 
     vendor_type = vendor_type.strip()
-
+    
     domain = domain.strip()
 
+    # Update 23: the domain decides which list a vendor
+    # appears in (House or Vehicle) - it is not optional.
+    if not domain:
+
+        return RedirectResponse(
+            url="/vendor-add?error=domain",
+            status_code=303
+        )
+
     address_1 = address_1.strip()
+
 
     address_2 = address_2.strip()
 
@@ -1071,7 +1100,8 @@ def vehicle_maintenance_add_page(
     service_groups = db.query(
         ServiceGroup
     ).filter(
-        ServiceGroup.inactive == False
+        ServiceGroup.domain == "Vehicle",
+        ServiceGroup.inactive.isnot(True)
     ).order_by(
         ServiceGroup.display_order
     ).all()
@@ -1084,7 +1114,7 @@ def vehicle_maintenance_add_page(
             ServiceItem
         ).filter(
             ServiceItem.group_id == group.id,
-            ServiceItem.inactive == False
+            ServiceItem.inactive.isnot(True)
         ).order_by(
             ServiceItem.display_order
         ).all()

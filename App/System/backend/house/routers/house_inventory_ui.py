@@ -48,6 +48,22 @@ from models import (
     ServiceItem
 )
 
+# Dates and the four-colour state live in one place
+# so the house list and the dashboard cannot drift
+# away from these room tiles.
+from house.services.house_state import (
+    DUE_SOON_DAYS,
+    RAG_RANK,
+    add_months as _add_months,
+    parse_date as _parse_date,
+    next_due as _next_due,
+    rag_bucket as _rag_bucket,
+    device_state as _device_state,
+    merge_state as _merge_state,
+    empty_state as _empty_state,
+    hint as _hint,
+)
+
 
 router = APIRouter()
 
@@ -145,32 +161,6 @@ def _money_label(value) -> str:
 # can never disagree.
 # --------------------------------------------------
 
-def _add_months(start, months: int):
-    """Add whole months, clamping 31 Jan + 1 -> 28/29 Feb."""
-    month_index = start.month - 1 + months
-    year = start.year + month_index // 12
-    month = month_index % 12 + 1
-    day = min(start.day, calendar.monthrange(year, month)[1])
-    return datetime.date(year, month, day)
-
-
-def _parse_date(value):
-    text = (value or "").strip()
-    if not text:
-        return None
-    try:
-        return datetime.date.fromisoformat(text)
-    except ValueError:
-        return None
-
-
-def _next_due(last_performed_on, interval_months):
-    start = _parse_date(last_performed_on)
-    if start is None or not interval_months:
-        return None
-    return _add_months(start, int(interval_months))
-
-
 def _plan_rows(plans, today=None):
     """
     Decorate plans for the template: next due date,
@@ -217,89 +207,10 @@ def _plan_rows(plans, today=None):
 # --------------------------------------------------
 # Room tiles (RAG)
 #
-# A room is coloured by its worst device, and a
-# device by its worst plan. "Due soon" is 90 days
-# here, deliberately wider than the 30 days the
-# device page uses for its own hint: a tile is a
-# summary, and a summary should warn earlier.
+# The bucket, the roll-up and the hint all come
+# from house.services.house_state. Nothing about
+# "is this overdue" is decided in this file.
 # --------------------------------------------------
-
-DUE_SOON_DAYS = 90
-
-RAG_RANK = {
-    "none": 0,
-    "ok": 1,
-    "soon": 2,
-    "late": 3,
-}
-
-
-def _rag_bucket(days):
-    """Turn "days until due" into one of four buckets."""
-    if days is None:
-        return "none"
-    if days < 0:
-        return "late"
-    if days <= DUE_SOON_DAYS:
-        return "soon"
-    return "ok"
-
-
-def _device_state(plans, today):
-    """Worst status across one device's plans."""
-    state = {"status": "none", "days": None, "late": 0, "soon": 0}
-
-    for plan in plans:
-        due = _next_due(plan.last_performed_on, plan.interval_months)
-        days = (due - today).days if due else None
-        bucket = _rag_bucket(days)
-
-        if RAG_RANK[bucket] > RAG_RANK[state["status"]]:
-            state["status"] = bucket
-        if bucket == "late":
-            state["late"] += 1
-        elif bucket == "soon":
-            state["soon"] += 1
-        if days is not None and (
-            state["days"] is None or days < state["days"]
-        ):
-            state["days"] = days
-
-    return state
-
-
-def _merge_state(target, extra):
-    """Fold one device's state into a room's."""
-    if RAG_RANK[extra["status"]] > RAG_RANK[target["status"]]:
-        target["status"] = extra["status"]
-
-    target["late"] += extra["late"]
-    target["soon"] += extra["soon"]
-    target["devices"] += 1
-
-    if extra["days"] is not None and (
-        target["days"] is None or extra["days"] < target["days"]
-    ):
-        target["days"] = extra["days"]
-
-    return target
-
-
-def _empty_state():
-    return {"status": "none", "days": None, "late": 0, "soon": 0, "devices": 0}
-
-
-def _hint(days):
-    """Short right-hand text for a device row."""
-    if days is None:
-        return "not scheduled"
-    if days < 0:
-        return "{} day{} overdue".format(-days, "" if days == -1 else "s")
-    if days == 0:
-        return "due today"
-    if days <= DUE_SOON_DAYS:
-        return "in {} day{}".format(days, "" if days == 1 else "s")
-    return "in {} months".format(max(1, round(days / 30)))
 
 
 def _load_house(db, house_id: int) -> Optional[House]:
@@ -363,11 +274,183 @@ def catalog_items_for(asset_type: str):
 
 
 # --------------------------------------------------
+# The house maintenance block (B17)
+# house_due_block
+# Only what needs doing: overdue and due soon, worst first. The shape is copied from the vehicle
+# detail page so a house page and a vehicle page read the same way.
+#
+# It opens its own session on purpose: the page's session is closed by the time the context is built,
+# and a summary must never be able to break the page.
+# --------------------------------------------------
+
+
+def _house_due_block(house_id: int, today=None, limit: int = 8):
+
+    today = today or datetime.date.today()
+
+    empty = {
+        "status": "none",
+        "headline": "nothing scheduled",
+        "rows": [],
+        "more": 0,
+        "scheduled": 0,
+        "good": 0,
+    }
+
+    db = SessionLocal()
+
+    try:
+        plans = db.query(MaintenancePlan).join(
+            Device, Device.id == MaintenancePlan.device_id
+        ).filter(
+            Device.house_id == house_id,
+            Device.archived == False,
+            MaintenancePlan.archived == False,
+        ).all()
+
+        if not plans:
+            return empty
+
+        device_ids = {plan.device_id for plan in plans}
+
+        devices = {
+            device.id: device
+            for device in db.query(Device).filter(
+                Device.id.in_(device_ids)
+            ).all()
+        }
+
+        place_ids = {
+            device.place_id for device in devices.values()
+            if device.place_id
+        }
+
+        places = {
+            place.id: place
+            for place in db.query(Place).filter(
+                Place.id.in_(place_ids)
+            ).all()
+        } if place_ids else {}
+
+        item_ids = {
+            plan.service_item_id for plan in plans
+            if plan.service_item_id
+        }
+
+        items = {
+            item.id: item
+            for item in db.query(ServiceItem).filter(
+                ServiceItem.id.in_(item_ids)
+            ).all()
+        } if item_ids else {}
+
+        rows = []
+        scheduled = 0
+        good = 0
+
+        for plan in plans:
+            due = _next_due(plan.last_performed_on, plan.interval_months)
+
+            if due is None:
+                continue
+
+            scheduled += 1
+
+            days = (due - today).days
+            bucket = _rag_bucket(days)
+
+            if bucket == "ok":
+                good += 1
+                continue
+
+            if bucket not in ("late", "soon"):
+                continue
+
+            device = devices.get(plan.device_id)
+
+            if device is None:
+                continue
+
+            place = places.get(device.place_id)
+            item = items.get(plan.service_item_id)
+
+            rows.append({
+                "device": device.name,
+                "room": place.name if place else "Unassigned",
+                "item": getattr(item, "item_name", "") or "",
+                "days": days,
+                "status": "late" if bucket == "late" else "soon",
+                "phrase": _hint(days),
+            })
+
+        rows.sort(key=lambda row: (
+            0 if row["status"] == "late" else 1,
+            row["days"],
+        ))
+
+        late = sum(1 for row in rows if row["status"] == "late")
+        soon = sum(1 for row in rows if row["status"] == "soon")
+
+        if late:
+            headline = "{} overdue".format(late)
+            if soon:
+                headline += " \u00b7 {} due soon".format(soon)
+            status = "late"
+        elif soon:
+            headline = "{} due soon".format(soon)
+            status = "soon"
+        elif scheduled:
+            headline = "all up to date"
+            status = "ok"
+        else:
+            headline = "nothing scheduled"
+            status = "none"
+
+        return {
+            "status": status,
+            "headline": headline,
+            "rows": rows[:limit],
+            "more": max(0, len(rows) - limit),
+            "scheduled": scheduled,
+            "good": good,
+        }
+
+    except Exception:
+        return empty
+
+    finally:
+        db.close()
+
+
+# ==================================================
+# END OF house due block
+# ==================================================
+
+
+# --------------------------------------------------
 # House Page — Rooms and Devices
 # --------------------------------------------------
 
+# B15a: this page IS the house page now. /house/{house_id}
+# is the command centre: overview rail, room rails, action
+# row. The old /house/{house_id}/inventory URL redirects
+# here so nothing that points at it breaks.
 @router.get(
     "/house/{house_id}/inventory",
+    response_class=HTMLResponse
+)
+def house_inventory_redirect(
+    house_id: int,
+    archived: int = 0
+):
+    url = "/house/{}".format(house_id)
+    if archived == 1:
+        url += "?archived=1"
+    return RedirectResponse(url=url, status_code=303)
+
+
+@router.get(
+    "/house/{house_id}",
     response_class=HTMLResponse
 )
 def house_inventory_page(
@@ -426,6 +509,27 @@ def house_inventory_page(
         Device.house_id == house_id,
         Device.archived == (archived == 1),
         MaintenancePlan.archived == False
+    ).all()
+
+    # B3: the always-visible "log maintenance" row needs
+    # the House catalog, grouped by asset type so the task
+    # dropdown can narrow itself to the chosen device.
+    house_groups = db.query(ServiceGroup).filter(
+        ServiceGroup.domain == "House"
+    ).all()
+
+    group_code = {
+        group.id: str(group.group_code or "")
+        for group in house_groups
+    }
+
+    catalog = db.query(ServiceItem).join(
+        ServiceGroup, ServiceGroup.id == ServiceItem.group_id
+    ).filter(
+        ServiceGroup.domain == "House",
+        ServiceItem.inactive.isnot(True)
+    ).order_by(
+        ServiceItem.item_name
     ).all()
 
     db.close()
@@ -499,6 +603,89 @@ def house_inventory_page(
 
         tiles.append({"room": None, "state": state})
 
+    # B15a: worst first. Red, then amber, then rooms with
+    # nothing scheduled (unknown), then up to date. Ties
+    # alphabetical, so the order is stable between visits.
+    _TILE_RANK = {"late": 0, "soon": 1, "none": 2, "ok": 3}
+
+    tiles.sort(
+        key=lambda tile: (
+            _TILE_RANK.get(tile["state"].get("status"), 4),
+            (tile["room"].name if tile["room"] else "zzz unassigned").lower()
+        )
+    )
+
+    # ----------------------------------------------
+    # The maintenance row (B3)
+    #
+    # Room, device and task narrow each other. The
+    # narrowing is done in the browser from data
+    # attributes below; with JavaScript off the form
+    # still submits, because the server checks that the
+    # device belongs to this house.
+    # ----------------------------------------------
+
+    room_labels = {}
+
+    for room in roots:
+        room_labels[room.id] = room.name
+        for child in children.get(room.id) or []:
+            room_labels[child.id] = "{} / {}".format(
+                room.name, child.name
+            )
+
+    log_devices = []
+
+    for device in devices:
+        log_devices.append({
+            "id": device.id,
+            "name": device.name,
+            "place_id": device.place_id,
+            "asset_type": device.asset_type or "",
+            "label": "{}{}".format(
+                device.name,
+                " — " + room_labels[device.place_id]
+                if device.place_id in room_labels else ""
+            ),
+        })
+
+    log_devices.sort(key=lambda row: row["label"].lower())
+
+    # One entry per catalog item, carrying the asset
+    # type it belongs to so the task list can hide
+    # everything that does not apply to the device.
+    log_items = []
+
+    for item in catalog:
+        code = group_code.get(item.group_id, "")
+        asset_type = GROUP_ASSET_TYPE.get(code, "")
+
+        if not asset_type:
+            continue
+
+
+        log_items.append({
+            "id": item.id,
+            "name": item.item_name,
+            "months": item.default_period_months or 12,
+            "asset_type": asset_type,
+        })
+
+    scheduled = {}
+
+    for plan in house_plans:
+        scheduled.setdefault(plan.device_id, []).append(
+            plan.service_item_id
+        )
+
+    log_rooms = [
+        {"id": room.id, "label": room.name}
+        for room in rooms
+    ]
+
+    if any(device.place_id is None for device in devices):
+        log_rooms.append({"id": 0, "label": "Unassigned"})
+
     return templates.TemplateResponse(
         request=request,
         name="house_inventory.html",
@@ -510,6 +697,7 @@ def house_inventory_page(
             "devices_by_place": by_place,
             "unassigned": unassigned,
             "tiles": tiles,
+            "house_due": _house_due_block(house_id),
             "room_count": room_count,
             "device_state": device_state,
             "device_hint": _hint,
@@ -520,6 +708,11 @@ def house_inventory_page(
             "purchase_total": purchase_total,
             "service_spend": service_spend,
             "money": _money_label,
+            "log_rooms": log_rooms,
+            "log_devices": log_devices,
+            "log_items": log_items,
+            "log_scheduled": scheduled,
+            "logged": request.query_params.get("logged") == "1",
             "error": None,
         },
     )
@@ -595,6 +788,56 @@ def room_rename(
         url=f"/house/{house_id}/inventory",
         status_code=303
     )
+
+# ==================================================
+# Room Notes 
+# ==================================================
+
+
+
+@router.post("/house/{house_id}/room/{place_id}/notes")
+def room_notes(
+    house_id: int,
+    place_id: int,
+    notes: str = Form(""),
+):
+    """
+    Save a free-text note for one room (or sub-room).
+
+    places.notes already exists in the model (migration 016),
+    so there is no schema change - this is the first thing
+    that writes to it.
+
+    An empty submission clears the note (stored as NULL, not "").
+    """
+
+    cleaned = (notes or "").strip()
+
+    db = SessionLocal()
+
+    try:
+        room = db.query(Place).filter(
+            Place.id == place_id,
+            Place.house_id == house_id
+        ).first()
+
+        if room is not None:
+            room.notes = cleaned[:2000] or None
+            db.commit()
+
+    finally:
+        db.close()
+
+    return RedirectResponse(
+        url=f"/house/{house_id}/inventory",
+        status_code=303
+    )
+
+
+# ==================================================
+# END OF Room Notes 
+# ==================================================
+
 
 
 @router.post("/house/{house_id}/room/{place_id}/archive")
@@ -1062,6 +1305,39 @@ def service_record_delete(
 # disagree and an invoice always exists behind a date.
 # --------------------------------------------------
 
+def _save_plan(db, device, item, months, last_performed_on):
+    """
+    Create or revive the plan for one device and one
+    catalog item.
+
+    A plan is unique per device+item, so "add" on a task
+    that is already scheduled means "change it", not a
+    second row. Archiving a plan therefore loses nothing:
+    adding it again brings the history back.
+    """
+
+    plan = db.query(MaintenancePlan).filter(
+        MaintenancePlan.device_id == device.id,
+        MaintenancePlan.service_item_id == item.id
+    ).first()
+
+    if plan is not None:
+        plan.archived = False
+        plan.interval_months = months
+        if _clean(last_performed_on):
+            plan.last_performed_on = _clean(last_performed_on)
+    else:
+        plan = MaintenancePlan(
+            device_id=device.id,
+            service_item_id=item.id,
+            interval_months=months,
+            last_performed_on=_clean(last_performed_on) or None,
+        )
+        db.add(plan)
+
+    return plan
+
+
 @router.post("/house/{house_id}/device/{device_id}/plan-add")
 def plan_add(
     house_id: int,
@@ -1217,3 +1493,78 @@ def plan_delete(
         url=f"/house/{house_id}/device/{device_id}",
         status_code=303
     )
+
+
+# --------------------------------------------------
+# Log maintenance from the house page (B3)
+#
+# The row sits above the rooms so a service does not
+# need a detour through the device page. It fills the
+# same plan the device page would, and when a date is
+# given it writes a service record too - the same rule
+# as plan_done, because a last-done date with no
+# invoice behind it is not a history.
+# --------------------------------------------------
+
+@router.post("/house/{house_id}/maintenance-add")
+def maintenance_add(
+    house_id: int,
+    device_id: str = Form(""),
+    service_item_id: str = Form(""),
+    last_performed_on: str = Form(""),
+):
+    db = SessionLocal()
+
+    device = db.query(Device).filter(
+        Device.id == _int_or_none(device_id),
+        Device.house_id == house_id,
+        Device.archived == False
+    ).first()
+
+    item = db.query(ServiceItem).filter(
+        ServiceItem.id == _int_or_none(service_item_id)
+    ).first()
+
+    if device is None or item is None:
+        db.close()
+        return RedirectResponse(
+            url=f"/house/{house_id}/inventory?logged=0",
+            status_code=303
+        )
+
+    months = item.default_period_months or 12
+
+    if months < 1:
+        months = 12
+
+    performed = _clean(last_performed_on)
+
+    _save_plan(db, device, item, months, performed)
+
+    if performed:
+        db.add(
+            ServiceRecord(
+                device_id=device.id,
+                house_id=house_id,
+                performed_on=performed,
+                service_item_name=item.item_name,
+                service_item_id=item.id,
+                vendor="",
+                invoice_number="",
+                cost=None,
+                notes=None,
+            )
+        )
+
+    place_id = device.place_id
+
+    db.commit()
+    db.close()
+
+    anchor = "#room-{}".format(place_id) if place_id else "#room-unassigned"
+
+    return RedirectResponse(
+        url=f"/house/{house_id}/inventory?logged=1{anchor}",
+        status_code=303
+    )
+

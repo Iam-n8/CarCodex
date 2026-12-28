@@ -1,0 +1,293 @@
+<!-- house_visit_edit.html (Update 23) -->
+{% extends "base.html" %}
+
+{% block content %}
+
+<style>
+    .visit-wrap { max-width: 720px; }
+
+    .visit-field { margin: 0 0 14px; }
+
+    .visit-field label {
+        display: block;
+        font-weight: bold;
+        margin-bottom: 5px;
+    }
+
+    .visit-field input[type="text"],
+    .visit-field input[type="date"],
+    .visit-field select,
+    .visit-field textarea {
+        background: #1f2937;
+        color: #e5e7eb;
+        border: 1px solid #374151;
+        border-radius: 6px;
+        padding: 8px 10px;
+        font-size: 15px;
+        font-family: inherit;
+    }
+
+    .visit-field input[type="date"] { width: 170px; }
+    .visit-field input.wide { width: 320px; }
+
+    .visit-row {
+        display: flex;
+        gap: 18px;
+        flex-wrap: wrap;
+    }
+
+    .task-group {
+        background: #1f2937;
+        border-radius: 8px;
+        padding: 12px 18px;
+        margin: 0 0 12px;
+    }
+
+    .task-group h4 {
+        margin: 0 0 8px;
+        color: #cbd5e1;
+        font-size: 15px;
+        letter-spacing: .4px;
+    }
+
+    .task-check {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 0;
+        font-size: 14px;
+        color: #e5e7eb;
+        cursor: pointer;
+    }
+
+    .task-check .tname { flex: 1; }
+
+    .pill {
+        font-size: 12px;
+        color: #94a3b8;
+        background: #16233a;
+        border: 1px solid #2b3d57;
+        border-radius: 999px;
+        padding: 1px 9px;
+        white-space: nowrap;
+    }
+
+    .task-check.on .pill { display: none; }
+
+    .int-box {
+        display: none;
+        align-items: center;
+        gap: 5px;
+        font-size: 12px;
+        color: #94a3b8;
+    }
+
+    .task-check.on .int-box { display: flex; }
+
+    .int-box input {
+        width: 56px;
+        background: #0f1b2e;
+        color: #e5e7eb;
+        border: 1px solid #374151;
+        border-radius: 5px;
+        padding: 3px 5px;
+        font-size: 13px;
+        text-align: center;
+    }
+
+    .visit-actions {
+        margin-top: 18px;
+        display: flex;
+        gap: 14px;
+        align-items: center;
+    }
+
+    .primary-btn {
+        background: #2563eb;
+        color: white;
+        border: 0;
+        border-radius: 6px;
+        padding: 9px 18px;
+        font-size: 15px;
+        cursor: pointer;
+    }
+
+    .primary-btn:hover { background: #1d4ed8; }
+
+    .danger-btn {
+        background: #7f1d1d;
+        color: #fecaca;
+        border: 1px solid #991b1b;
+        border-radius: 6px;
+        padding: 8px 14px;
+        font-size: 14px;
+        cursor: pointer;
+    }
+
+    .cancel-link { color: #93c5fd; }
+
+    .check-hint { color: #94a3b8; font-size: 13px; margin: 0 0 12px; }
+
+    .delete-box {
+        margin-top: 26px;
+        padding-top: 16px;
+        border-top: 1px solid #374151;
+        color: #94a3b8;
+        font-size: 13px;
+    }
+
+    .delete-box label { display: block; margin: 6px 0 10px; color: #cbd5e1; }
+</style>
+
+<div class="visit-wrap">
+
+    <p class="crumb">
+        <a href="/house/{{ house.id }}/inventory" class="nav-link">← Back To House</a>
+    </p>
+
+    <h1>Edit Maintenance Visit</h1>
+
+    <p><strong>House:</strong> {{ house.name|e }} &nbsp; <strong>Device:</strong> {{ device_name|e }}</p>
+
+    {% if error == "date" %}
+        <p class="error-box">Add the date the work was done.</p>
+    {% elif error == "task" %}
+        <p class="error-box">Pick at least one service, or type one under Other task.</p>
+    {% elif error == "filetype" %}
+        <p class="error-box">That file type is not accepted.</p>
+    {% elif error == "fileempty" %}
+        <p class="error-box">That file is empty.</p>
+    {% elif error == "filebig" %}
+        <p class="error-box">That file is larger than 25 MB.</p>
+    {% elif error == "save" %}
+        <p class="error-box">The document could not be saved. Nothing was changed.</p>
+    {% endif %}
+
+    <form action="/house/{{ house.id }}/visit/{{ visit_id }}/edit" method="post"
+          enctype="multipart/form-data" id="visit-form">
+
+        <div class="visit-row">
+            <div class="visit-field">
+                <label for="f-date">Date</label>
+                <input type="date" name="performed_on" id="f-date"
+                       value="{{ visit.performed_on|e }}" required>
+            </div>
+
+            <div class="visit-field">
+                <label for="f-vendor">Vendor</label>
+                <select name="vendor" id="f-vendor" class="wide">
+                    <option value="">— pick a vendor —</option>
+                    {% for vendor in vendors %}
+                        <option value="{{ vendor.name|e }}"
+                                {% if vendor.name == visit.vendor %}selected{% endif %}>
+                            {{ vendor.name|e }}{% if vendor.preferred %} ★{% endif %}
+                        </option>
+                    {% endfor %}
+                    {% if visit.vendor and visit.vendor not in vendors|map(attribute='name')|list %}
+                        <option value="{{ visit.vendor|e }}" selected>{{ visit.vendor|e }} (not in list)</option>
+                    {% endif %}
+                </select>
+                <a class="add-vendor-link" href="/vendor-add?domain=House" style="font-size:13px;margin-left:8px">＋ Add a vendor</a>
+            </div>
+        </div>
+
+        <div class="visit-row">
+            <div class="visit-field">
+                <label for="f-invoice">Invoice Number</label>
+                <input type="text" name="invoice_number" id="f-invoice" class="wide"
+                       value="{{ visit.invoice_number|e }}"
+                       placeholder="Invoice or receipt number">
+            </div>
+
+            <div class="visit-field">
+                <label for="f-cost">Total Cost</label>
+                <input type="text" name="total_cost" id="f-cost"
+                       value="{{ visit.total_cost|e }}"
+                       placeholder="$ 0.00" style="width:120px">
+            </div>
+        </div>
+
+        <div class="visit-field">
+            <label for="f-doc">Receipt / Document</label>
+            <input type="file" name="document" id="f-doc">
+            <div class="meta">
+                {% if visit.document_name %}
+                    On file: {{ visit.document_name|e }} — choose a file only to replace it.
+                {% else %}
+                    No receipt attached yet.
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="visit-field">
+            <label for="f-notes">Notes</label>
+            <textarea name="notes" id="f-notes" rows="4" style="width:100%"
+                      placeholder="Anything worth remembering about this visit">{{ visit.notes|e }}</textarea>
+        </div>
+
+        <h3>Services Done</h3>
+
+        <p class="check-hint">Untick a task to take it off this visit. The first ticked one carries the cost and the receipt.</p>
+
+        {% for group in task_groups %}
+            <div class="task-group">
+                <h4>{{ group.name|e }}</h4>
+                {% for item in group['items'] %}
+                    {% set is_ticked = item.id|string in ticked %}
+                    {% set months_now = plan_months.get(item.id|string, item.months) %}
+                    <label class="task-check{% if is_ticked %} on{% endif %}" data-item="{{ item.id }}">
+                        <input type="checkbox" name="additional_services"
+                               value="{{ item.id }}"
+                               {% if is_ticked %}checked{% endif %}
+                               onchange="syncTask(this)">
+                        <span class="tname">{{ item.code }} - {{ item.name|e }}</span>
+                        <span class="pill">every {{ months_now }} months</span>
+                        <span class="int-box">
+                            <input type="number" name="interval_{{ item.id }}"
+                                   min="1" max="600" value="{{ months_now }}"
+                                   title="Months until this task is due again">
+                            <span>months</span>
+                        </span>
+                    </label>
+                {% endfor %}
+            </div>
+        {% endfor %}
+
+        <div class="visit-field">
+            <label for="f-other">Other task (not in the list)</label>
+            <input type="text" name="other_task" id="f-other" class="wide"
+                   value="{{ visit.other_task|e }}"
+                   placeholder="e.g. Replaced the garage door seal">
+        </div>
+
+        <div class="visit-actions">
+            <button type="submit" class="primary-btn">Save Changes</button>
+            <a href="/house/{{ house.id }}/inventory" class="cancel-link">Cancel</a>
+        </div>
+    </form>
+
+    <div class="delete-box">
+        <form action="/house/{{ house.id }}/visit/{{ visit_id }}/delete" method="post"
+              onsubmit="return confirm('Delete this whole visit? Its tasks, cost and notes go with it.')">
+            <label for="f-del-receipt">
+                <input type="checkbox" name="delete_receipt" id="f-del-receipt">
+                Also remove the receipt from house documents
+            </label>
+            <button type="submit" class="danger-btn">Delete this visit</button>
+        </form>
+    </div>
+</div>
+
+<script>
+    function syncTask(input) {
+        var label = input.closest(".task-check");
+        if (!label) return;
+        if (input.checked) {
+            label.classList.add("on");
+        } else {
+            label.classList.remove("on");
+        }
+    }
+</script>
+
+{% endblock %}

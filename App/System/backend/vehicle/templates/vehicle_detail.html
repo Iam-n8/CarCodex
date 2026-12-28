@@ -3,6 +3,9 @@
 
 {% block content %}
 
+{% set SVC_CODES = {"Oil Change": "110", "Engine Air Filter": "120", "Spark Plugs": "130", "Coolant Flush": "140", "Fuel Filter": "150", "Inspect Evaporative Control System": "160", "Drain and Refill Engine Coolant": "170", "Replace Drive Belt": "180", "Other Engine Service": "190", "Tread Depth Inspection": "210", "Tire Rotation": "220", "Tire Balance": "230", "Alignment": "240", "TPMS Sensor Replacement": "250", "New Tires": "260", "Other Tire Service": "290", "Transmission Fluid Inspection": "310", "Transmission Fluid Flush": "320", "Transmission Filter": "330", "DCT Transmission Canister Filter": "340", "Transmission Other": "390", "Brake Inspection": "410", "Brake Fluid": "420", "Brake Pads": "430", "Brake Rotors": "440", "Other Brake Service": "490", "Suspension Inspection": "510", "Shocks": "520", "Struts": "530", "Control Arms": "540", "Ball Joints": "550", "Tie Rods": "560", "Sway Bar Links": "570", "Bushings": "580", "Other Suspension Service": "590", "Exhaust Inspection": "610", "Muffler": "620", } %}
+
+
 <!-- =====================================
      Vehicle Title
 ====================================== -->
@@ -15,6 +18,86 @@
     <p>This vehicle is currently archived.</p>
 </div>
 {% endif %}
+
+
+<!-- =====================================
+     Maintenance: Overdue & Due Soon  (B14)
+     Same source as the vehicles list rail,
+     so the two can never disagree.
+====================================== -->
+{% set blk = due_block|default(none, true) %}
+
+<section class="due-block due-{{ blk.status if blk else 'none' }}">
+
+    <div class="due-head">
+        <h2>Maintenance</h2>
+
+        {% if blk and blk.headline %}
+        <span class="due-pill due-pill-{{ blk.status }}">{{ blk.headline }}</span>
+        {% endif %}
+    </div>
+
+    {% if not blk %}
+
+        <p class="due-note">Maintenance summary not loaded - check vehicle_ui.py.</p>
+
+    {% elif not blk.setup %}
+
+        <p class="due-note">
+            This vehicle&rsquo;s maintenance history has not been set up yet,
+            so nothing can be assessed.
+        </p>
+
+        <p>
+            <a href="/maintenance-due-ui/{{ vehicle.id }}" class="nav-link">
+                Choose how this vehicle&rsquo;s history is treated &rarr;
+            </a>
+        </p>
+
+    {% elif blk.rows %}
+
+        <ul class="due-list">
+            {% for row in blk.rows %}
+            <li class="due-row due-row-{{ row.status }}">
+                {% set _code = SVC_CODES.get(row.name) %}
+                {% if _code %}
+                <span class="icon-plate due-icon">
+                    <svg class="dash-icon due-icon {{ 'is-overdue' if row.status == 'late' else 'is-due' }}"
+                         aria-label="{{ _code }} {{ row.name|e }}">
+                        <use href="#svc-{{ _code }}"></use>
+                    </svg>
+                </span>
+                {% else %}
+
+                <span class="due-dot"></span>
+                {% endif %}
+                <span class="due-name">{{ row.name|e }}</span>
+                <span class="due-why">
+                    {{ row.phrase|e }}{% if row.estimated %} <em>(estimated)</em>{% endif %}
+                </span>
+            </li>
+            {% endfor %}
+        </ul>
+
+        <p class="due-foot">
+            {% if blk.more %}+{{ blk.more }} more &middot; {% endif %}
+            <a href="/maintenance-due-ui/{{ vehicle.id }}" class="nav-link">Full maintenance due list &rarr;</a>
+        </p>
+
+    {% else %}
+
+        <p class="due-note">
+            {{ blk.headline }}{% if blk.scheduled %}.
+            {{ blk.scheduled }} item{% if blk.scheduled != 1 %}s{% endif %} scheduled.{% endif %}
+        </p>
+
+        <p class="due-foot">
+            <a href="/maintenance-due-ui/{{ vehicle.id }}" class="nav-link">Full maintenance due list &rarr;</a>
+        </p>
+
+    {% endif %}
+
+</section>
 
 <!-- =====================================
      Vehicle Stats Dashboard
@@ -195,6 +278,64 @@
        transform: translateY(-2px);
        transition: all 0.2s ease;
     }
+
+    /* Maintenance block (B14) */
+    .due-block {
+        background: #1f2937;
+        border: 1px solid #374151;
+        border-left: 5px solid #4b5563;
+        border-radius: 10px;
+        padding: 16px 20px;
+        margin-bottom: 20px;
+    }
+    .due-late { border-left-color: #dc2626; }
+    .due-soon { border-left-color: #f59e0b; }
+    .due-ok   { border-left-color: #22c55e; }
+    .due-none { border-left-color: #4b5563; }
+
+    .due-head { display: flex; align-items: center; gap: 12px; }
+    .due-head h2 { margin: 0; font-size: 17px; flex: 1; }
+
+    .due-pill {
+        font-size: 12px;
+        font-weight: 600;
+        padding: 3px 9px;
+        border-radius: 99px;
+        border: 1px solid transparent;
+        white-space: nowrap;
+    }
+    .due-pill-late { color: #fecaca; background: #7f1d1d; border-color: #b91c1c; }
+    .due-pill-soon { color: #fde68a; background: #78350f; border-color: #b45309; }
+
+    .due-list { list-style: none; margin: 12px 0 0; padding: 0; }
+
+    .due-row {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        padding: 7px 0;
+        border-top: 1px solid #2b3543;
+        font-size: 14px;
+    }
+    .due-row:first-child { border-top: none; }
+
+    .due-dot {
+        width: 8px; height: 8px; border-radius: 50%;
+        flex: 0 0 auto;
+        transform: translateY(-1px);
+    }
+    .due-row-late .due-dot { background: #dc2626; }
+    .due-row-soon .due-dot { background: #f59e0b; }
+
+    .due-name { font-weight: 600; color: #e5e7eb; }
+    .due-why { color: #9ca3af; font-size: 13px; }
+    .due-why em { color: #6b7280; font-style: normal; }
+    .due-row-late .due-why { color: #fca5a5; }
+    .due-row-soon .due-why { color: #fcd34d; }
+
+    .due-note { margin: 10px 0 0; color: #9ca3af; font-size: 14px; }
+    .due-foot { margin: 12px 0 0; font-size: 13px; color: #6b7280; }
+
 </style>
 
 {% endblock %}

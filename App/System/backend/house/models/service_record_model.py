@@ -106,6 +106,23 @@ class ServiceRecord(Base):
         Float,
         nullable=True
     )
+    
+    # The receipt or invoice this record came with
+    # (documents.id). NULL when nothing was attached.
+    document_id = Column(
+        Integer,
+        nullable=True
+    )
+    
+    # One id per maintenance visit (Update 23).
+    # Every record written by the same visit shares it,
+    # so the visit can be edited or deleted as one unit.
+    # NULL on older rows (migration 021 backfills them).
+    visit_id = Column(
+        Integer,
+        nullable=True,
+        index=True
+    )
 
     notes = Column(
         String,

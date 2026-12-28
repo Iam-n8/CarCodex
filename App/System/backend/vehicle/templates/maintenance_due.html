@@ -4,6 +4,32 @@
 
 {% block content %}
 
+
+<!-- -------------------------------------------------------------------
+Adds the catalogue map + icon macro, just after block content
+--------------------------------------------------------------------- -->
+
+{% set SVC_CODES = {"Oil Change": "110", "Engine Air Filter": "120", "Spark Plugs": "130", "Coolant Flush": "140", "Fuel Filter": "150", "Inspect Evaporative Control System": "160", "Drain and Refill Engine Coolant": "170", "Replace Drive Belt": "180", "Other Engine Service": "190", "Tread Depth Inspection": "210", "Tire Rotation": "220", "Tire Balance": "230", "Alignment": "240", "TPMS Sensor Replacement": "250", "New Tires": "260", "Other Tire Service": "290", "Transmission Fluid Inspection": "310", "Transmission Fluid Flush": "320", "Transmission Filter": "330", "DCT Transmission Canister Filter": "340", "Transmission Other": "390", "Brake Inspection": "410", "Brake Fluid": "420", "Brake Pads": "430", "Brake Rotors": "440", "Other Brake Service": "490", "Suspension Inspection": "510", "Shocks": "520", "Struts": "530", "Control Arms": "540", "Ball Joints": "550", "Tie Rods": "560", "Sway Bar Links": "570", "Bushings": "580", "Other Suspension Service": "590", "Exhaust Inspection": "610", "Muffler": "620", } %}
+
+{# B12c - dashboard pictogram for a service item. Falls back to the old
+   image if the item name is not in the catalogue map. #}
+
+{% macro svc_icon(name, status, icon_url, extra='') -%}
+
+{%- set _code = SVC_CODES.get(name) -%}
+{%- set _s = (status or '')|lower -%}
+{%- set _state = 'is-overdue' if _s == 'overdue' else ('is-due' if _s == 'due soon' else '') -%}
+
+{%- if _code -%}
+<span class="icon-plate {{ extra }}"><svg class="dash-icon ma-dash-icon {{ _state }} {{ extra }}" aria-label="{{ _code }} {{ name|e }}"><use href="#svc-{{ _code }}"></use></svg></span>
+{%- else -%}
+<svg class="dash-icon ma-dash-icon {{ extra }}" aria-label="{{ name|e }}"></svg>
+{%- endif -%}
+
+{%- endmacro %}
+
+
+
 <h1>Maintenance Due</h1>
 
 {% if vehicle %}
@@ -103,12 +129,7 @@
  
                     <div class="history-needed-item">
  
-                        <img
-                            src="{{ item.icon_url }}"
-                            alt="{{ item.item_name }}"
-                            class="maintenance-service-icon history-service-icon"
-                        >
-
+                        {{ svc_icon(item.item_name, item.status|default(''), item.icon_url, 'history-service-icon') }}
                         <strong>
                             {{ item.item_name }}
                         </strong>
@@ -196,11 +217,7 @@
                     <tr class="status-{{ item.status | lower | replace(' ', '-') }}">
 
                         <td>
-                            <img
-                                src="{{ item.icon_url }}"
-                                alt="{{ item.item_name }}"
-                                class="maintenance-service-icon"
-                            >
+                            {{ svc_icon(item.item_name, item.status, item.icon_url) }}
                         </td>
 
                         <td>
@@ -378,11 +395,7 @@
             </h3>
 
             <div class="next-service-header">
-                <img
-                    src="{{ next_due_item.icon_url }}"
-                    alt="{{ next_due_item.item_name }}"
-                    class="maintenance-service-icon next-service-icon"
-                >
+                {{ svc_icon(next_due_item.item_name, next_due_item.status, next_due_item.icon_url, 'next-service-icon') }}
                 <h4>
                     {{ next_due_item.item_name }}
                 </h4>
@@ -553,11 +566,7 @@
                             <tr class="status-{{ item.status | lower | replace(' ', '-') }}">
 
                                 <td>
-                                    <img
-                                        src="{{ item.icon_url }}"
-                                        alt="{{ item.item_name }}"
-                                        class="maintenance-service-icon"
-                                    >
+                                    {{ svc_icon(item.item_name, item.status, item.icon_url) }}
                                 </td>
 
                                 <td>
@@ -959,6 +968,33 @@
         width: 48px;
         height: 48px;
     }
+    /* ============================================================
+    B12c - dashboard pictograms, Maintenance Due page (Update 19)
+    ============================================================ */
+    .icon-plate .dash-icon.ma-dash-icon {
+        display: block;
+        width: 30px;
+        height: 30px;
+        margin: 0 auto;
+        flex: 0 0 auto;
+        background: none;
+        padding: 0;
+    }
+
+    .icon-plate.history-service-icon .dash-icon.ma-dash-icon {
+        display: inline-block;
+        width: 26px;
+        height: 26px;
+        margin: 0;
+    }
+
+    .icon-plate.next-service-icon .dash-icon.ma-dash-icon {
+        width: 36px;
+        height: 36px;
+        margin: 0;
+    }
+
+
 
 </style>
 

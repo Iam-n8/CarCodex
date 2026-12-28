@@ -96,11 +96,16 @@
                     <td>{{ record.vendor|e }}</td>
                     <td class="right mono">{{ money(record.cost) }}</td>
                     <td class="right">
+                        {% if record.visit_id %}
+                            <a class="nav-link" style="margin-right:8px"
+                               href="/house/{{ house.id }}/visit/{{ record.visit_id }}/edit">Edit visit</a>
+                        {% endif %}
                         <form action="/house/{{ house.id }}/device/{{ device.id }}/service/{{ record.id }}/delete" method="post"
                               onsubmit="return confirm('Delete this record?');">
                             <button type="submit" class="link-btn">✕</button>
                         </form>
                     </td>
+
                 </tr>
             {% endfor %}
             <tr class="total-row">

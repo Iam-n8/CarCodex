@@ -1,5 +1,7 @@
 # App/System/backend/house/routers/house_ui.py
 
+import re
+import re
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Request, Form
@@ -14,11 +16,33 @@ from house.services.data_export_service import HouseDataExportService
 
 from database import SessionLocal
 from house.models.house_model import House
+from house.services import house_state as rollup
+
 
 
 router = APIRouter()
 address_service = AddressLookupService()
 data_export_service = HouseDataExportService()
+
+
+_FORBIDDEN_IN_FOLDER = set('\\/:*?"<>|')
+
+
+def _safe_folder_name(text: str) -> str:
+    """A Windows-safe folder component, same shape Migration 018 uses.
+
+    11089 Chicory Ridge  ->  11089_Chicory_Ridge
+    The folder name is decided once, when the house is created, and
+    stored in houses.folder_name. It is never rebuilt from address
+    text afterwards, so editing an address cannot strand documents.
+    """
+    cleaned = "".join(
+        "_" if ch in _FORBIDDEN_IN_FOLDER else ch
+        for ch in (text or "").strip()
+    )
+    cleaned = re.sub(r"\s+", "_", cleaned)
+    cleaned = re.sub(r"_+", "_", cleaned).strip("_")
+    return cleaned or "Unnamed"
 
 
 def _optional_int(value: str) -> Optional[int]:
@@ -90,6 +114,14 @@ def house_ui(request: Request):
         House.id.desc()
     ).all()
 
+    # One roll-up for every card on the page: two
+    # queries, not two per house. Same code the room
+    # tiles use, so the colours always agree.
+    states = rollup.house_states(
+        db,
+        [house.id for house in houses]
+    )
+
     db.close()
 
     return templates.TemplateResponse(
@@ -98,6 +130,10 @@ def house_ui(request: Request):
         context={
             "request": request,
             "houses": houses,
+            "house_state": states,
+            "house_summary": rollup.summary,
+            "house_due_hint": rollup.hint,
+            "due_soon_days": rollup.DUE_SOON_DAYS,
         },
     )
 
@@ -116,38 +152,10 @@ def house_add_page(request: Request):
     )
 
 
-@router.get("/house/{house_id}", response_class=HTMLResponse)
-def house_detail_page(
-    request: Request,
-    house_id: int
-):
-
-    db = SessionLocal()
-
-    house = db.query(
-        House
-    ).filter(
-        House.id == house_id,
-        House.archived == False
-    ).first()
-
-    db.close()
-
-    if house is None:
-
-        return RedirectResponse(
-            url="/house-ui",
-            status_code=303
-        )
-
-    return templates.TemplateResponse(
-        request=request,
-        name="house_detail.html",
-        context={
-            "request": request,
-            "house": house,
-        },
-    )
+# B15a: /house/{house_id} is now the command centre, served
+# by house_inventory_ui.py. This route had to go: two handlers
+# on one path, and FastAPI would pick whichever was registered
+# first. /house/{house_id}/edit below is untouched.
 
 
 @router.get("/house/{house_id}/edit", response_class=HTMLResponse)
@@ -372,6 +380,18 @@ def house_add_submit(
 
     db.refresh(house)
 
+    # B6: store the house folder name now that the id exists.
+    # Migration 018 only backfilled houses that existed on 29 Nov;
+    # every house created since had folder_name NULL while the export
+    # still made a folder from the address, so the two drifted apart.
+    if not (house.folder_name or "").strip():
+        house.folder_name = "{}_{}".format(
+            house.id,
+            _safe_folder_name(house.address or house.name),
+        )
+        db.commit()
+        db.refresh(house)
+
     house_data: Dict[str, Any] = {
         "id": house.id,
         "name": house.name,
@@ -384,6 +404,7 @@ def house_add_submit(
         "property_type": house.property_type,
         "bedrooms": house.bedrooms,
         "bathrooms": house.bathrooms,
+        "folder_name": house.folder_name,
     }
 
     house_id = house.id

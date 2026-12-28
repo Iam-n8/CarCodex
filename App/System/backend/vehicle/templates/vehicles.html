@@ -23,23 +23,54 @@
 
 <div class="vehicle-grid">
 
+    {#  Defensive: if the router paste block is missing a
+        line, show a grey rail rather than a 500.  #}
+    {% set states = vehicle_states|default({}, true) %}
+
     {% for vehicle in vehicles %}
+
+    {% set st = states.get(vehicle.id) or
+        {
+            "status": "none",
+            "pill": None,
+            "reason": "rail data not loaded - check vehicle_ui.py",
+            "detail": "",
+            "counts": {"good": 0, "late": 0, "soon": 0, "unknown": 0}
+        } %}
 
     <a href="/vehicle/{{ vehicle.id }}" class="vehicle-link">
 
-        <div class="vehicle-card">
+        <div class="vehicle-card rag-{{ st.status }}">
 
-            <h2>{{ vehicle.nickname }}</h2>
+            <div class="card-top">
 
-            <p>
-                {{ vehicle.year }}
-                {{ vehicle.make }}
-                {{ vehicle.model }}
+                <h2>{{ vehicle.nickname }}</h2>
+
+                {% if st.pill %}
+                <span class="pill pill-{{ st.status }}">{{ st.pill }}</span>
+                {% endif %}
+
+            </div>
+
+            <p class="vsub">
+                {{ vehicle.year or "" }}
+                {{ vehicle.make or "" }}
+                {{ vehicle.model or "" }}
             </p>
 
-            <p>
-                Mileage: {{ vehicle.display_mileage }}
+            <p class="state-line state-{{ st.status }}">
+                {{ st.reason|e }}
             </p>
+
+            {% if st.detail %}
+            <p class="state-detail">{{ st.detail|e }}</p>
+            {% endif %}
+
+            <div class="stats">
+                <span>Mileage <strong>{{ vehicle.display_mileage }}</strong></span>
+                {% set c = st.counts|default({}) %}
+                <span>{{ (c.get("good") or 0) + (c.get("late") or 0) + (c.get("soon") or 0) + (c.get("unknown") or 0) }} <strong>items</strong></span>
+            </div>
 
         </div>
 
@@ -49,11 +80,18 @@
 
 </div>
 
+<p class="legend">
+    <span class="legend-dot dot-late"></span> overdue or not set up
+    <span class="legend-dot dot-soon"></span> due soon
+    <span class="legend-dot dot-ok"></span> up to date
+    <span class="legend-dot dot-none"></span> nothing scheduled
+</p>
+
 <style>
 
     .vehicle-grid {
         display: flex;
-        gap: 20px;
+        gap: 18px;
         flex-wrap: wrap;
     }
 
@@ -63,12 +101,15 @@
     }
 
     .vehicle-card {
+        position: relative;
         background: #1f2937;
         border: 1px solid #374151;
+        border-left: 5px solid #4b5563;
         border-radius: 10px;
         width: 300px;
-        padding: 20px;
-        transition: all 0.2s ease;
+        min-height: 170px;
+        padding: 18px 20px 52px;
+        transition: background 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
     }
 
     .vehicle-card:hover {
@@ -76,6 +117,99 @@
         transform: translateY(-3px);
         cursor: pointer;
     }
+
+    /* State is the left rail, exactly as on the house
+       cards. Red also gets a full outline, because a
+       vehicle that is overdue - or whose history has
+       never been set up - is the one thing on this
+       page you must not miss. */
+    .rag-late {
+        border-left-color: #dc2626;
+        border-color: #dc2626;
+        box-shadow: 0 0 0 1px #dc2626 inset;
+    }
+    .rag-soon { border-left-color: #f59e0b; }
+    .rag-ok   { border-left-color: #22c55e; }
+    .rag-none { border-left-color: #4b5563; }
+
+    .card-top {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+    }
+
+    .vehicle-card h2 {
+        margin: 0;
+        font-size: 18px;
+        line-height: 1.25;
+        flex: 1;
+    }
+
+    .pill {
+        white-space: nowrap;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 3px 9px;
+        border-radius: 99px;
+        border: 1px solid transparent;
+    }
+    .pill-late { color: #fecaca; background: #7f1d1d; border-color: #b91c1c; }
+    .pill-soon { color: #fde68a; background: #78350f; border-color: #b45309; }
+
+    .vsub {
+        margin: 6px 0 0;
+        color: #9ca3af;
+        font-size: 13px;
+    }
+
+    .state-line {
+        margin: 12px 0 0;
+        font-size: 13px;
+        font-weight: 500;
+    }
+    .state-late { color: #fca5a5; }
+    .state-soon { color: #fcd34d; }
+    .state-ok   { color: #86efac; }
+    .state-none { color: #6b7280; }
+
+    .state-detail {
+        margin: 4px 0 0;
+        color: #6b7280;
+        font-size: 12px;
+    }
+
+    .stats {
+        position: absolute;
+        left: 20px;
+        right: 20px;
+        bottom: 16px;
+        display: flex;
+        gap: 16px;
+        color: #9ca3af;
+        font-size: 12px;
+        border-top: 1px solid #2b3543;
+        padding-top: 10px;
+    }
+    .stats strong { color: #e5e7eb; font-size: 14px; font-weight: 600; }
+
+    .legend {
+        margin-top: 18px;
+        color: #6b7280;
+        font-size: 12px;
+    }
+    .legend-dot {
+        display: inline-block;
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        margin: 0 5px 0 14px;
+        vertical-align: middle;
+    }
+    .legend-dot:first-child { margin-left: 0; }
+    .dot-late { background: #dc2626; }
+    .dot-soon { background: #f59e0b; }
+    .dot-ok   { background: #22c55e; }
+    .dot-none { background: #4b5563; }
 
     .nav-link {
         color: #60a5fa;

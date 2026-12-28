@@ -27,6 +27,8 @@ from pathlib import Path
 
 from shared.template_loader import templates
 
+from helpers import backup_ui
+
 
 # ==================================================
 # Database
@@ -105,8 +107,10 @@ from house.routers import (
     house_ui,
     houses,
     house_inventory_ui,
-    document_house
+    document_house,
+    house_maintenance_ui
 )
+
 
 
 # ==================================================
@@ -152,7 +156,9 @@ app.include_router(services.router)
 app.include_router(house_ui.router)
 app.include_router(houses.router)
 app.include_router(house_inventory_ui.router)
+app.include_router(house_maintenance_ui.router)
 app.include_router(document_house.router)
+
 
 
 
@@ -165,6 +171,8 @@ app.include_router(costs.router)
 app.include_router(snapshots.router)
 
 app.include_router(service_catalog_ui.router)
+
+app.include_router(backup_ui.router)
 
 app.include_router(factory_reset_ui.router)
 

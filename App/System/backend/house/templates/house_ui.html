@@ -11,12 +11,6 @@
 </p>
 
 <p>
-    <a href="/service-catalog-ui?domain=House" class="nav-link">
-        House Service Catalog
-    </a>
-</p>
-
-<p>
     <a href="/ui" class="nav-link">
         ← Back to Dashboard
     </a>
@@ -24,28 +18,63 @@
 
 <div class="house-grid">
     {% for house in houses %}
+        {% set st = house_state.get(house.id) or {"status": "none", "days": none, "late": 0, "soon": 0, "devices": 0, "rooms": 0} %}
         <a href="/house/{{ house.id }}" class="house-link">
-            <div class="house-card">
-                <h2>{{ house.address }}</h2>
-                <p>{{ house.city }}, {{ house.county }}, {{ house.state }} {{ house.zip_code }}</p>
-                <p>Type: {{ house.property_type }}</p>
-                {% if house.bedrooms is not none %}
-                    <p>Bedrooms: {{ house.bedrooms }}</p>
-                {% endif %}
-                {% if house.bathrooms is not none %}
-                    <p>Bathrooms: {{ house.bathrooms }}</p>
-                {% endif %}
+            <div class="house-card rag-{{ st.status }}">
+
+                <div class="card-top">
+                    <h2>{{ (house.name or house.address)|e }}</h2>
+                    {% if st.status == "late" %}
+                        <span class="pill pill-late">{{ st.late }} overdue</span>
+                    {% elif st.status == "soon" %}
+                        <span class="pill pill-soon">{{ st.soon }} due soon</span>
+                    {% endif %}
+                </div>
+
+                <p class="addr">
+                    {{ house.address|e }}{% if house.city %}, {{ house.city|e }}{% endif %}
+                    {% if house.state %} {{ house.state|e }}{% endif %}
+                    {% if house.zip_code %} {{ house.zip_code|e }}{% endif %}
+                </p>
+
+                <p class="state-line state-{{ st.status }}">
+                    {% if st.status == "none" %}
+                        nothing scheduled yet
+                    {% elif st.status in ("late", "soon") %}
+                        {{ house_due_hint(st.days) }}
+                    {% else %}
+                        up to date{% if st.days is not none %} · {{ house_due_hint(st.days) }}{% endif %}
+                    {% endif %}
+                </p>
+
+                <div class="stats">
+                    <span><strong>{{ st.devices }}</strong> device{{ "" if st.devices == 1 else "s" }}</span>
+                    <span><strong>{{ st.rooms }}</strong> room{{ "" if st.rooms == 1 else "s" }}</span>
+                </div>
+
             </div>
         </a>
     {% else %}
-        <p>No houses added yet.</p>
+        <p>No houses added yet. <a href="/house-add" class="nav-link">Add the first one</a>.</p>
     {% endfor %}
 </div>
+
+{% if houses %}
+    <p class="legend">
+        <span class="legend-dot dot-late"></span> overdue
+        &nbsp;·&nbsp;
+        <span class="legend-dot dot-soon"></span> due within {{ due_soon_days }} days
+        &nbsp;·&nbsp;
+        <span class="legend-dot dot-ok"></span> up to date
+        &nbsp;·&nbsp;
+        <span class="legend-dot dot-none"></span> nothing scheduled
+    </p>
+{% endif %}
 
 <style>
     .house-grid {
         display: flex;
-        gap: 20px;
+        gap: 18px;
         flex-wrap: wrap;
     }
 
@@ -55,12 +84,15 @@
     }
 
     .house-card {
+        position: relative;
         background: #1f2937;
         border: 1px solid #374151;
+        border-left: 5px solid #4b5563;
         border-radius: 10px;
         width: 300px;
-        padding: 20px;
-        transition: all 0.2s ease;
+        min-height: 170px;
+        padding: 18px 20px 16px;
+        transition: background 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
     }
 
     .house-card:hover {
@@ -68,6 +100,90 @@
         transform: translateY(-3px);
         cursor: pointer;
     }
+
+    /* State is the left rail. Red gets a full outline
+       as well, because an overdue house is the one
+       thing on this page you must not miss. */
+    .rag-late {
+        border-left-color: #dc2626;
+        border-color: #dc2626;
+        box-shadow: 0 0 0 1px #dc2626 inset;
+    }
+    .rag-soon { border-left-color: #f59e0b; }
+    .rag-ok   { border-left-color: #22c55e; }
+    .rag-none { border-left-color: #4b5563; }
+
+    .card-top {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+    }
+
+    .house-card h2 {
+        margin: 0;
+        font-size: 18px;
+        line-height: 1.25;
+        flex: 1;
+    }
+
+    .pill {
+        white-space: nowrap;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 3px 9px;
+        border-radius: 99px;
+        border: 1px solid transparent;
+    }
+    .pill-late { color: #fecaca; background: #7f1d1d; border-color: #b91c1c; }
+    .pill-soon { color: #fde68a; background: #78350f; border-color: #b45309; }
+
+    .addr {
+        margin: 6px 0 0;
+        color: #9ca3af;
+        font-size: 13px;
+    }
+
+    .state-line {
+        margin: 12px 0 0;
+        font-size: 13px;
+        font-weight: 500;
+    }
+    .state-late { color: #fca5a5; }
+    .state-soon { color: #fcd34d; }
+    .state-ok   { color: #86efac; }
+    .state-none { color: #6b7280; }
+
+    .stats {
+        position: absolute;
+        left: 20px;
+        right: 20px;
+        bottom: 16px;
+        display: flex;
+        gap: 16px;
+        color: #9ca3af;
+        font-size: 12px;
+        border-top: 1px solid #2b3543;
+        padding-top: 10px;
+    }
+    .stats strong { color: #e5e7eb; font-size: 14px; font-weight: 600; }
+
+    .legend {
+        margin-top: 16px;
+        color: #6b7280;
+        font-size: 12px;
+    }
+    .legend-dot {
+        display: inline-block;
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        margin-right: 5px;
+        vertical-align: middle;
+    }
+    .dot-late { background: #dc2626; }
+    .dot-soon { background: #f59e0b; }
+    .dot-ok   { background: #22c55e; }
+    .dot-none { background: #4b5563; }
 
     .nav-link {
         color: #60a5fa;

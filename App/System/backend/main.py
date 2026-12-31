@@ -77,6 +77,7 @@ from helpers.storage import (
     create_vehicle_info_file
 )
 
+from helpers.resources import res
 
 # ==================================================
 # Vehicle Domain
@@ -280,7 +281,7 @@ def svg_sheet_test(
 
 @app.get("/svg/{filename}")
 def serve_svg(filename: str):
-    svg_dir = Path(__file__).resolve().parent / "vehicle" / "templates" / "SVG"
+    svg_dir = res("vehicle", "templates", "SVG")
     possible_paths = [
         svg_dir / filename,
         svg_dir / f"{filename}.svg",
@@ -301,7 +302,7 @@ def serve_svg(filename: str):
 
 @app.get("/service-icon/{filename}")
 def serve_service_icon(filename: str):
-    icon_dir = Path(__file__).resolve().parent / "vehicle" / "templates" / "images" / "png"
+    icon_dir = res("vehicle", "templates", "images", "png")
     possible_paths = [
         icon_dir / filename,
         icon_dir / f"{filename}.png",

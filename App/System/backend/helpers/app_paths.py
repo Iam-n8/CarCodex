@@ -41,6 +41,10 @@
 
 from pathlib import Path
 
+import os
+import sys
+
+from .settings import load_settings
 
 # --------------------------------------------------
 # Application Root Folders
@@ -78,16 +82,51 @@ def get_maintain_hub_root() -> Path:
 # Customer Data Root
 # --------------------------------------------------
 
+def _dev_data_folder() -> Path:
+    """
+    Dev only: MaintainHub/YourDataFolder, next to App/.
+    """
+    return get_maintain_hub_root() / "YourDataFolder"
+
+
+def _installed_data_folder() -> Path:
+    """
+    Installed and never configured: Documents/MaintainHUB.
+    Path.home() honours a OneDrive-redirected Documents folder.
+    """
+    return Path.home() / "Documents" / "MaintainHUB"
+
+
 def get_customer_data_folder() -> Path:
     """
-    MaintainHub/YourDataFolder
+    The data root, in order of precedence:
+
+      1. MAINTAINHUB_DATA_ROOT environment variable
+      2. data_root recorded in settings.json
+      3. dev fallback   -> MaintainHub/YourDataFolder
+      4. installed      -> Documents/MaintainHUB
     """
-    return (
-        get_maintain_hub_root()
-        / "YourDataFolder"
+    env = os.environ.get("MAINTAINHUB_DATA_ROOT")
+    if env:
+        return Path(env).expanduser().resolve()
+
+    recorded = load_settings().get("data_root")
+    if recorded:
+        return Path(recorded).expanduser()
+
+    if not getattr(sys, "frozen", False):
+        return _dev_data_folder()
+
+    return _installed_data_folder()
+
+
+def data_root_is_configured() -> bool:
+    """False means: installed, and the first-run page should ask."""
+    return bool(
+        os.environ.get("MAINTAINHUB_DATA_ROOT")
+        or load_settings().get("data_root")
+        or not getattr(sys, "frozen", False)
     )
-
-
 # --------------------------------------------------
 # App Data
 # --------------------------------------------------

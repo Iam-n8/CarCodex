@@ -1,3 +1,4 @@
+# app/System/backend/house/services/data_export_service.py
 """Service for exporting house property lookup data to JSON and CSV files."""
 
 import json
@@ -40,12 +41,9 @@ class HouseDataExportService:
         except Exception:
             pass
 
-        here = Path(__file__).resolve()
-        for parent in here.parents:
-            candidate = parent / "YourDataFolder" / "House"
-            if candidate.is_dir():
-                return candidate
-        return here.parents[5] / "YourDataFolder" / "House"
+        from helpers.app_paths import get_house_data_folder
+        return get_house_data_folder()
+    
 
     def _get_house_folder(self, house_data: Dict[str, Any]) -> Path:
         """Folder for the house.
